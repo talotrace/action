@@ -144,7 +144,7 @@ jobs:
 | `comment` | No | `true` | Post/update a single sticky PR comment (`true` or `false`). |
 | `junit` | No | `talotrace-junit.xml` | Destination path for JUnit XML output. |
 | `channel` | No | `prod` | TaloTrace CLI channel: `prod` (`@talotrace/connect`), `stg` (`@talotrace/connect-stg`), or `dev` (`@talotrace/connect-dev`). |
-| `cli-version` | No | `1.1.37` | Pinned `@talotrace/connect` npm version (exact semver, never `latest`). |
+| `cli-version` | No | `1.1.38` | Pinned `@talotrace/connect` npm version (exact semver, never `latest`). |
 | `cli-bin` | No | — | Optional local binary path override for testing. |
 | `api-url` | No | — | Optional TaloTrace API origin override (`TALOTRACE_API_URL` / `TALOTRACE_URL`). |
 | `github-token` | No | `${{ github.token }}` | GitHub token for `deployment_status` PR lookup and PR comments. |

@@ -53,7 +53,7 @@ inputs:
   cli-version:
     description: 'Pinned @talotrace/connect npm version to run (exact semver, never latest).'
     required: false
-    default: '1.1.37'
+    default: '1.1.38'
   cli-bin:
     description: 'Optional local binary override for @talotrace/connect (for local or CI testing).'
     required: false
