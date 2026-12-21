@@ -1,6 +1,6 @@
 {
   "name": "@talotrace/action",
-  "version": "1.0.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "Official TaloTrace node24 GitHub Action for brief-driven PR tests, deploy previews, local CI stacks, and post-deploy gates.",
   "type": "module",
