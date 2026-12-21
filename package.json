@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "node scripts/build.mjs",
+    "check:integrity": "node scripts/check-release-integrity.mjs",
     "check:dist": "pnpm build && git diff --exit-code dist/"
   },
   "dependencies": {

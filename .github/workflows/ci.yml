@@ -28,7 +28,7 @@ jobs:
       - name: Setup Node 24
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
+          node-version: '24.22.0'
           package-manager-cache: false
 
       - name: Enable Corepack and install dependencies
@@ -42,7 +42,65 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
+      - name: Check release metadata and default consistency
+        run: pnpm check:integrity
+
       - name: Verify committed dist bundle is up to date
+        run: pnpm check:dist
+
+  smoke-self:
+    name: Smoke built Action (node24 runtime)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create stub connect CLI for self-smoke
         run: |
-          pnpm build
-          git diff --exit-code dist/
+          cat <<'EOF' > "$RUNNER_TEMP/stub-talotrace"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          junit_path=""
+          args=("$@")
+          for ((i=0; i<${#args[@]}; i++)); do
+            if [ "${args[$i]}" = "--junit" ]; then
+              junit_path="${args[$((i+1))]}"
+            fi
+          done
+          if [ -n "$junit_path" ]; then
+            mkdir -p "$(dirname "$junit_path")"
+            printf '<testsuites><testsuite name="talotrace" tests="1" failures="0"/></testsuites>\n' > "$junit_path"
+          fi
+          echo "started ses_01SMOKE000000000000000000" >&2
+          printf '{"schema_version":2,"ok":true,"data":{"session_id":"ses_01SMOKE000000000000000000","status":"ready","passed":true,"exit_code":0,"reason":"Self-smoke passed","nothing_to_test":false,"bugs":[],"flags":[],"earlier_bugs":[],"not_covered":[],"web_url":"https://dev.app.talotrace.ai/s/ses_01SMOKE000000000000000000","junit_path":"%s"}}\n' "$junit_path"
+          EOF
+          chmod +x "$RUNNER_TEMP/stub-talotrace"
+
+      - name: Run built Action via uses ./
+        id: smoke
+        uses: ./
+        env:
+          TEST_BYPASS: super-secret-smoke-bypass-token
+        with:
+          api-key: ttk_smoke_test_key_0123456789
+          target-url: https://preview.example.com
+          header-env: x-preview-bypass=TEST_BYPASS
+          channel: dev
+          effort: low
+          comment: 'false'
+          junit: smoke-junit.xml
+          cli-bin: ${{ runner.temp }}/stub-talotrace
+
+      - name: Assert outputs and JUnit XML
+        run: |
+          [ "${{ steps.smoke.outputs.session-id }}" = "ses_01SMOKE000000000000000000" ]
+          [ "${{ steps.smoke.outputs.verdict }}" = "passed" ]
+          [ "${{ steps.smoke.outputs.bug-count }}" = "0" ]
+          [ "${{ steps.smoke.outputs.exit-code }}" = "0" ]
+          test -s smoke-junit.xml

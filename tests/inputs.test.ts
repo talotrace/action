@@ -55,7 +55,31 @@ describe('inputs parsing and masking', () => {
     expect(parsed.effort).toBe('medium');
     expect(parsed.failOn).toBe('high');
     expect(parsed.comment).toBe(true);
+    expect(parsed.channel).toBe('prod');
     expect(parsed.junitPath).toBe('talotrace-junit.xml');
+  });
+
+  it('accepts prod, stg, and dev channels and rejects invalid channels with exit 2', () => {
+    for (const ch of ['prod', 'stg', 'dev'] as const) {
+      const rec = createFakeCore({
+        'api-key': 'ttk_key_123456',
+        'target-url': 'https://preview.example.com',
+        channel: ch,
+      });
+      const early = maskEarlySecrets(rec.core, {});
+      const parsed = parseInputs(rec.core, {}, early.apiKey, early.githubToken, early.runtimeSecrets);
+      expect(parsed.channel).toBe(ch);
+    }
+
+    const badRec = createFakeCore({
+      'api-key': 'ttk_key_123456',
+      'target-url': 'https://preview.example.com',
+      channel: 'canary',
+    });
+    const badEarly = maskEarlySecrets(badRec.core, {});
+    expect(() =>
+      parseInputs(badRec.core, {}, badEarly.apiKey, badEarly.githubToken, badEarly.runtimeSecrets),
+    ).toThrowError(InputValidationError);
   });
 
   it('rejects unset header-env variable with exit 2 without exposing secrets', () => {

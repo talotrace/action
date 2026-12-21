@@ -71,6 +71,15 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     expect(body).not.toContain('javascript:');
   });
 
+  it('uses the matching channel launcher package in the coding-agent inspect hint', () => {
+    const bug: FindingItem = { id: 'fnd_1', name: 'Broken button', severity: 'high', category: 'functional' };
+    const devBody = renderReportMarkdown(makeRun([bug]), 'https://preview.example.com', [], true, 'dev');
+    expect(devBody).toContain('npx -y @talotrace/connect-dev report ses_01J0000000000000000000000A --bug fnd_1');
+
+    const stgBody = renderReportMarkdown(makeRun([bug]), 'https://preview.example.com', [], true, 'stg');
+    expect(stgBody).toContain('npx -y @talotrace/connect-stg report ses_01J0000000000000000000000A --bug fnd_1');
+  });
+
   it('clamps 500 synthetic bugs strictly <= 65,536 characters', () => {
     const bugs: FindingItem[] = Array.from({ length: 500 }, (_, i) => ({
       id: `fnd_${i}`,

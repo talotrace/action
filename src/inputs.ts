@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import {
   type ActionInputs,
+  type ChannelName,
   type CoreAdapter,
+  DEFAULT_CHANNEL,
   DEFAULT_CLI_VERSION,
   DEFAULT_EFFORT,
   DEFAULT_FAIL_ON,
@@ -31,6 +33,7 @@ const FORBIDDEN_HEADER_NAMES = new Set([
 ]);
 
 const VALID_EFFORTS: ReadonlySet<string> = new Set<EffortLevel>(['low', 'medium', 'high']);
+const VALID_CHANNELS: ReadonlySet<string> = new Set<ChannelName>(['prod', 'stg', 'dev']);
 const VALID_FAIL_ON: ReadonlySet<string> = new Set<FailOnLevel>([
   'critical',
   'high',
@@ -347,10 +350,15 @@ export function parseInputs(
     throw new InputValidationError('Invalid junit path: contains control characters.');
   }
 
+  const channelRaw = (core.getInput('channel').trim() || DEFAULT_CHANNEL).toLowerCase();
+  if (!VALID_CHANNELS.has(channelRaw)) {
+    throw new InputValidationError(`Invalid channel "${channelRaw}": expected prod, stg, or dev.`);
+  }
+
   const cliVersion = core.getInput('cli-version').trim() || DEFAULT_CLI_VERSION;
   if (!SEMVER_EXACT_RE.test(cliVersion)) {
     throw new InputValidationError(
-      `Invalid cli-version "${cliVersion}": must be an exact pinned semver version (e.g. "1.1.35"), never "latest" or a range.`,
+      `Invalid cli-version "${cliVersion}": must be an exact pinned semver version (e.g. "${DEFAULT_CLI_VERSION}"), never "latest" or a range.`,
     );
   }
 
@@ -377,6 +385,7 @@ export function parseInputs(
     timeout,
     comment,
     junitPath,
+    channel: channelRaw as ChannelName,
     cliVersion,
     cliBin,
     apiUrl,

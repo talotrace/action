@@ -1,0 +1,61 @@
+name: Bump CLI Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      cli_version:
+        description: Exact @talotrace/connect semver to pin (e.g. 1.1.38)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  bump:
+    name: Bump default CLI version to ${{ inputs.cli_version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CLI_VERSION: ${{ inputs.cli_version }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Setup Node from toolchain lock
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+
+      - name: Bump version, rebuild dist, and verify
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          node scripts/bump-cli-version.mjs "$CLI_VERSION"
+          pnpm build
+          pnpm typecheck
+          pnpm test
+          pnpm check:integrity
+
+      - name: Open PR
+        run: |
+          branch="chore/bump-cli-${CLI_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add action.yml README.md src/types.ts dist/
+          git diff --cached --quiet && { echo "No changes to commit."; exit 0; }
+          git commit -m "chore(cli): bump default @talotrace/connect version to ${CLI_VERSION}"
+          git push origin "$branch" --force-with-lease
+          gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "chore(cli): bump default @talotrace/connect to ${CLI_VERSION}" \
+            --body "Bumps default pinned \`@talotrace/connect\` CLI version to \`${CLI_VERSION}\` and rebuilds \`dist/\`." \
+            || echo "PR already exists for $branch"

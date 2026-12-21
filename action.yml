@@ -46,10 +46,14 @@ inputs:
     description: 'Path where the JUnit XML report should be written.'
     required: false
     default: 'talotrace-junit.xml'
+  channel:
+    description: 'TaloTrace CLI channel: prod (default, @talotrace/connect), stg (@talotrace/connect-stg), or dev (@talotrace/connect-dev).'
+    required: false
+    default: 'prod'
   cli-version:
     description: 'Pinned @talotrace/connect npm version to run (exact semver, never latest).'
     required: false
-    default: '1.1.35'
+    default: '1.1.37'
   cli-bin:
     description: 'Optional local binary override for @talotrace/connect (for local or CI testing).'
     required: false

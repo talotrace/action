@@ -2,6 +2,14 @@ export type EffortLevel = 'low' | 'medium' | 'high';
 
 export type FailOnLevel = 'critical' | 'high' | 'medium' | 'low' | 'none';
 
+export type ChannelName = 'prod' | 'stg' | 'dev';
+
+export const CHANNEL_PACKAGES: Readonly<Record<ChannelName, string>> = {
+  prod: '@talotrace/connect',
+  stg: '@talotrace/connect-stg',
+  dev: '@talotrace/connect-dev',
+};
+
 export type VerdictStatus = 'passed' | 'failed' | 'skipped' | 'error';
 
 export interface HeaderEnvEntry {
@@ -22,6 +30,7 @@ export interface ActionInputs {
   readonly timeout: string;
   readonly comment: boolean;
   readonly junitPath: string;
+  readonly channel: ChannelName;
   readonly cliVersion: string;
   readonly cliBin: string;
   readonly apiUrl: string;
@@ -110,7 +119,8 @@ export const STATE_CHILD_PGID = 'talotrace_child_pgid';
 export const STATE_TEMP_DIR = 'talotrace_temp_dir';
 export const STATE_SESSION_ID = 'talotrace_session_id';
 
-export const DEFAULT_CLI_VERSION = '1.1.35';
+export const DEFAULT_CHANNEL: ChannelName = 'prod';
+export const DEFAULT_CLI_VERSION = '1.1.37';
 export const DEFAULT_EFFORT: EffortLevel = 'medium';
 export const DEFAULT_FAIL_ON: FailOnLevel = 'high';
 export const DEFAULT_JUNIT_PATH = 'talotrace-junit.xml';

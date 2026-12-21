@@ -1,4 +1,4 @@
-# TaloTrace GitHub Action (`talotrace-ai/action`)
+# TaloTrace GitHub Action (`talotrace/action`)
 
 Official `node24` GitHub Action for **TaloTrace V1 (Brief-Only)** — run brief-driven AI QA sessions against pull request deploy previews, local CI stacks via isolated auto-tunnels, and post-deploy staging gates.
 
@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - name: Run TaloTrace on protected preview
-        uses: talotrace-ai/action@v1
+        uses: talotrace/action@v1
         env:
           VERCEL_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         with:
@@ -78,7 +78,7 @@ jobs:
         run: docker compose up -d --wait
 
       - name: Run TaloTrace against localhost
-        uses: talotrace-ai/action@v1
+        uses: talotrace/action@v1
         with:
           api-key: ${{ secrets.TALOTRACE_API_KEY }}
           target-url: http://localhost:3000
@@ -113,7 +113,7 @@ jobs:
           persist-credentials: false
 
       - name: Run staging brief
-        uses: talotrace-ai/action@v1
+        uses: talotrace/action@v1
         with:
           api-key: ${{ secrets.TALOTRACE_API_KEY }}
           target-url: https://staging.example.com
@@ -143,7 +143,8 @@ jobs:
 | `timeout` | No | — | Max wait duration (e.g. `15m`, `1h`). |
 | `comment` | No | `true` | Post/update a single sticky PR comment (`true` or `false`). |
 | `junit` | No | `talotrace-junit.xml` | Destination path for JUnit XML output. |
-| `cli-version` | No | `1.1.35` | Pinned `@talotrace/connect` npm version (exact semver, never `latest`). |
+| `channel` | No | `prod` | TaloTrace CLI channel: `prod` (`@talotrace/connect`), `stg` (`@talotrace/connect-stg`), or `dev` (`@talotrace/connect-dev`). |
+| `cli-version` | No | `1.1.37` | Pinned `@talotrace/connect` npm version (exact semver, never `latest`). |
 | `cli-bin` | No | — | Optional local binary path override for testing. |
 | `api-url` | No | — | Optional TaloTrace API origin override (`TALOTRACE_API_URL` / `TALOTRACE_URL`). |
 | `github-token` | No | `${{ github.token }}` | GitHub token for `deployment_status` PR lookup and PR comments. |
@@ -165,3 +166,17 @@ jobs:
 - `1`: Confirmed bug at or above `fail-on`, or session failure.
 - `2`: Invalid action/CLI configuration or usage error (e.g. unset `header-env` variable, invalid `ports`).
 - `3`: Missing or rejected `api-key` on a same-repository run.
+
+## Release & Multi-Environment Channels
+
+This single public repository serves `dev`, `stg`, and `prod` via signed immutable tags and channel promotion (mirroring `talotrace-connect`):
+
+1. **Tag `vX.Y.Z` (or `vX.Y.Z-rc.N`) on `main`** -> `release-action.yml` verifies green CI, tests, and `dist/` determinism, writes a SHA-256 `release-manifest.json`, signs it with pinned Cosign keyless OIDC, publishes a GitHub Release, and advances the floating `@dev` tag (`dev-receipt.json`).
+2. **Promote to staging** -> Run **Promote Action** (`promote-action.yml`) with `version: vX.Y.Z`, `channel: stg`. Verifies the Cosign signature and file hashes, requires `dev-receipt.json`, advances `@stg`, and uploads `stg-receipt.json`.
+3. **Promote to production** -> Run **Promote Action** (`promote-action.yml`) with `version: vX.Y.Z`, `channel: prod`. Refuses `-rc.` tags, verifies `stg-receipt.json`, advances floating `@v1` and `@v1.x`, and marks the GitHub Release as latest.
+
+| Environment | Workflow ref | `channel` input | Target backend |
+| --- | --- | --- | --- |
+| Internal dev | `uses: talotrace/action@dev` | `channel: dev` | `https://dev.api.talotrace.ai` |
+| Internal staging | `uses: talotrace/action@stg` | `channel: stg` | `https://stg.api.talotrace.ai` |
+| Production (customers) | `uses: talotrace/action@v1` | *(default: `prod`)* | `https://api.talotrace.ai` |

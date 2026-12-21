@@ -19720,6 +19720,11 @@ import os5 from "node:os";
 import path from "node:path";
 
 // src/types.ts
+var CHANNEL_PACKAGES = {
+  prod: "@talotrace/connect",
+  stg: "@talotrace/connect-stg",
+  dev: "@talotrace/connect-dev"
+};
 var EXIT_PASS = 0;
 var EXIT_BUG = 1;
 var EXIT_USAGE = 2;
@@ -19728,7 +19733,8 @@ var STATE_CHILD_PID = "talotrace_child_pid";
 var STATE_CHILD_PGID = "talotrace_child_pgid";
 var STATE_TEMP_DIR = "talotrace_temp_dir";
 var STATE_SESSION_ID = "talotrace_session_id";
-var DEFAULT_CLI_VERSION = "1.1.35";
+var DEFAULT_CHANNEL = "prod";
+var DEFAULT_CLI_VERSION = "1.1.37";
 var DEFAULT_EFFORT = "medium";
 var DEFAULT_FAIL_ON = "high";
 var DEFAULT_JUNIT_PATH = "talotrace-junit.xml";
@@ -20157,7 +20163,8 @@ ${openFence}` : "") + (needsDetailsClose ? detailsClose : "") + TRUNCATION_NOTIC
 var MAX_STDOUT_BYTES = 16 * 1024 * 1024;
 function buildCliSpec(inputs, parentEnv, tempDir) {
   const command = inputs.cliBin || (process.platform === "win32" ? "npx.cmd" : "npx");
-  const baseArgs = inputs.cliBin ? [] : ["-y", `@talotrace/connect@${inputs.cliVersion}`];
+  const pkg = CHANNEL_PACKAGES[inputs.channel];
+  const baseArgs = inputs.cliBin ? [] : ["-y", `${pkg}@${inputs.cliVersion}`];
   const args = [
     ...baseArgs,
     "--json",
@@ -20328,7 +20335,8 @@ function buildBugDeepLink(safeWebUrl, bugId) {
     return "";
   }
 }
-function buildAgentBlockContent(run2, targetUrl, bugs) {
+function buildAgentBlockContent(run2, targetUrl, bugs, channel) {
+  const pkg = CHANNEL_PACKAGES[channel];
   const lines = [];
   const safeTarget = sanitizeUrl(targetUrl) || sanitizeInline(targetUrl);
   lines.push(`TaloTrace QA Report (${run2.verdict.toUpperCase()})`);
@@ -20360,7 +20368,7 @@ function buildAgentBlockContent(run2, targetUrl, bugs) {
     }
     if (run2.outcome.sessionId && bug.id) {
       lines.push(
-        `   Inspect: npx -y @talotrace/connect report ${sanitizeInline(run2.outcome.sessionId)} --bug ${sanitizeInline(bug.id)}`
+        `   Inspect: npx -y ${pkg} report ${sanitizeInline(run2.outcome.sessionId)} --bug ${sanitizeInline(bug.id)}`
       );
     }
   }
@@ -20370,7 +20378,7 @@ function buildAgentBlockContent(run2, targetUrl, bugs) {
   }
   return lines.join("\n");
 }
-function renderReportMarkdown(run2, targetUrl, runtimeSecrets = [], includeMarker = true) {
+function renderReportMarkdown(run2, targetUrl, runtimeSecrets = [], includeMarker = true, channel = DEFAULT_CHANNEL) {
   const sections = [];
   if (includeMarker) {
     sections.push(COMMENT_MARKER);
@@ -20410,7 +20418,7 @@ function renderReportMarkdown(run2, targetUrl, runtimeSecrets = [], includeMarke
       tableLines.push(`_...and ${bugs.length - MAX_TABLE_ROWS} more bugs in the TaloTrace session._`);
     }
     sections.push(tableLines.join("\n"));
-    const agentContent = buildAgentBlockContent(run2, targetUrl, bugs);
+    const agentContent = buildAgentBlockContent(run2, targetUrl, bugs, channel);
     const fenced = fenceBlock(agentContent, "text");
     sections.push(
       `<details>
@@ -20726,6 +20734,7 @@ var FORBIDDEN_HEADER_NAMES = /* @__PURE__ */ new Set([
   "te"
 ]);
 var VALID_EFFORTS = /* @__PURE__ */ new Set(["low", "medium", "high"]);
+var VALID_CHANNELS = /* @__PURE__ */ new Set(["prod", "stg", "dev"]);
 var VALID_FAIL_ON = /* @__PURE__ */ new Set([
   "critical",
   "high",
@@ -20997,10 +21006,14 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
   if (CONTROL_CHAR_RE.test(junitPath)) {
     throw new InputValidationError("Invalid junit path: contains control characters.");
   }
+  const channelRaw = (core.getInput("channel").trim() || DEFAULT_CHANNEL).toLowerCase();
+  if (!VALID_CHANNELS.has(channelRaw)) {
+    throw new InputValidationError(`Invalid channel "${channelRaw}": expected prod, stg, or dev.`);
+  }
   const cliVersion = core.getInput("cli-version").trim() || DEFAULT_CLI_VERSION;
   if (!SEMVER_EXACT_RE.test(cliVersion)) {
     throw new InputValidationError(
-      `Invalid cli-version "${cliVersion}": must be an exact pinned semver version (e.g. "1.1.35"), never "latest" or a range.`
+      `Invalid cli-version "${cliVersion}": must be an exact pinned semver version (e.g. "${DEFAULT_CLI_VERSION}"), never "latest" or a range.`
     );
   }
   const cliBin = core.getInput("cli-bin").trim();
@@ -21024,6 +21037,7 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
     timeout,
     comment,
     junitPath,
+    channel: channelRaw,
     cliVersion,
     cliBin,
     apiUrl,
@@ -21144,10 +21158,22 @@ ${sanitizeLogLine(message, secretsList())}`,
     return 1;
   }
   const secretValues = secretsList();
-  const summaryMarkdown = renderReportMarkdown(evaluated, inputs.targetUrl, secretValues, false);
+  const summaryMarkdown = renderReportMarkdown(
+    evaluated,
+    inputs.targetUrl,
+    secretValues,
+    false,
+    inputs.channel
+  );
   writeStepSummary(env.GITHUB_STEP_SUMMARY, summaryMarkdown, warn);
   if (inputs.comment && ghContext.pullRequestNumber !== null && ghContext.owner && ghContext.repo && inputs.githubToken) {
-    const commentMarkdown = renderReportMarkdown(evaluated, inputs.targetUrl, secretValues, true);
+    const commentMarkdown = renderReportMarkdown(
+      evaluated,
+      inputs.targetUrl,
+      secretValues,
+      true,
+      inputs.channel
+    );
     const commentResult = await upsertPullRequestComment({
       apiUrl: ghContext.apiUrl,
       owner: ghContext.owner,

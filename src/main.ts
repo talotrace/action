@@ -149,7 +149,13 @@ export async function run(deps: MainDependencies = {}): Promise<number> {
   }
 
   const secretValues = secretsList();
-  const summaryMarkdown = renderReportMarkdown(evaluated, inputs.targetUrl, secretValues, false);
+  const summaryMarkdown = renderReportMarkdown(
+    evaluated,
+    inputs.targetUrl,
+    secretValues,
+    false,
+    inputs.channel,
+  );
   writeStepSummary(env.GITHUB_STEP_SUMMARY, summaryMarkdown, warn);
 
   if (
@@ -159,7 +165,13 @@ export async function run(deps: MainDependencies = {}): Promise<number> {
     ghContext.repo &&
     inputs.githubToken
   ) {
-    const commentMarkdown = renderReportMarkdown(evaluated, inputs.targetUrl, secretValues, true);
+    const commentMarkdown = renderReportMarkdown(
+      evaluated,
+      inputs.targetUrl,
+      secretValues,
+      true,
+      inputs.channel,
+    );
     const commentResult = await upsertPullRequestComment({
       apiUrl: ghContext.apiUrl,
       owner: ghContext.owner,

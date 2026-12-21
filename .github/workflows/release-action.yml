@@ -1,0 +1,133 @@
+name: Release Action
+
+# One tag, one immutable commit, one signed manifest.
+# Order: verify tag & green CI on main -> verify typecheck/tests/integrity/dist -> write SHA-256 manifest
+# -> Cosign keyless OIDC sign & verify -> create GitHub Release (prerelease until promoted to prod)
+# -> advance floating `dev` tag -> upload dev-receipt.json.
+# Promotions to `stg` and `prod` (floating `v1` + `v1.x`) run via promote-action.yml and never rebuild.
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
+
+permissions: {}
+
+concurrency:
+  group: action-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build-verify, sign, publish release, and advance dev tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout tagged commit with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag format, package.json version, main ancestry, and green CI
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$ ]] || {
+            echo "::error::Tag $GITHUB_REF_NAME must match vX.Y.Z or vX.Y.Z-rc.N" >&2
+            exit 1
+          }
+          semver="${BASH_REMATCH[1]}"
+          pkg_version="$(jq -r .version package.json)"
+          [ "$pkg_version" = "$semver" ] || {
+            echo "::error::package.json version ($pkg_version) does not match tag ($semver)" >&2
+            exit 1
+          }
+          tagged="$(git rev-parse --verify "refs/tags/${GITHUB_REF_NAME}^{commit}")"
+          head="$(git rev-parse --verify 'HEAD^{commit}')"
+          [ "$head" = "$tagged" ] && [ "$GITHUB_SHA" = "$tagged" ] || {
+            echo "::error::Checkout $head does not match tagged commit $tagged" >&2
+            exit 1
+          }
+          git merge-base --is-ancestor "$tagged" refs/remotes/origin/main || {
+            echo "::error::Tagged commit $tagged is not an ancestor of origin/main" >&2
+            exit 1
+          }
+          [ -z "$(git status --porcelain)" ] || {
+            echo "::error::Checkout is not clean" >&2
+            exit 1
+          }
+          green="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" --status success --json conclusion --jq length)"
+          [ "$green" -ge 1 ] || {
+            echo "::error::No successful CI push run on main for commit $GITHUB_SHA" >&2
+            exit 1
+          }
+          {
+            echo "ACTION_TAG=${GITHUB_REF_NAME}"
+            echo "ACTION_SEMVER=${semver}"
+            echo "NODE_VERSION=$(jq -r .runtimes.node release/toolchain.lock.json)"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup Node from toolchain lock
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: Install dependencies and verify dist, tests, and metadata
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          pnpm check:integrity
+          pnpm check:dist
+
+      - name: Install pinned Cosign
+        run: release/install-tools.sh >> "$GITHUB_PATH"
+
+      - name: Write and Cosign-sign release manifest
+        run: |
+          mkdir -p release-assets
+          node scripts/release-manifest.mjs write \
+            --tag "$ACTION_TAG" \
+            --commit "$GITHUB_SHA" \
+            --out release-assets/release-manifest.json
+          cosign sign-blob --yes \
+            --bundle release-assets/release-manifest.sigstore.json \
+            release-assets/release-manifest.json
+          cosign verify-blob \
+            --bundle release-assets/release-manifest.sigstore.json \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release-action.yml@refs/tags/${ACTION_TAG}" \
+            release-assets/release-manifest.json
+
+      - name: Create GitHub Release (prerelease until promoted to prod)
+        run: |
+          notes="Signed immutable release \`${ACTION_TAG}\` (\`${GITHUB_SHA}\`)."$'\n\n'"- Default \`@talotrace/connect\` version: \`$(jq -r .default_cli_version release-assets/release-manifest.json)\`"$'\n'"- Promoted to \`@dev\` tag automatically. Use **Promote Action** workflow to advance \`@stg\` and \`@v1\`."
+          gh release create "$ACTION_TAG" \
+            --verify-tag \
+            --prerelease \
+            --title "TaloTrace Action ${ACTION_TAG}" \
+            --notes "$notes" \
+            release-assets/release-manifest.json \
+            release-assets/release-manifest.sigstore.json
+
+      - name: Advance floating dev tag and record dev receipt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f -a dev "$GITHUB_SHA" -m "Promote ${ACTION_TAG} (${GITHUB_SHA}) to dev channel"
+          git push origin refs/tags/dev --force
+          jq -n \
+            --arg tag "$ACTION_TAG" \
+            --arg sha "$GITHUB_SHA" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg actor "$GITHUB_ACTOR" \
+            --arg promoted_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{channel:"dev", tag:$tag, source_commit:$sha, run_id:$run_id, actor:$actor, promoted_at:$promoted_at}' \
+            > release-assets/dev-receipt.json
+          gh release upload "$ACTION_TAG" release-assets/dev-receipt.json --clobber

@@ -6,6 +6,7 @@ import { evaluateOutcome, parseCliStdout } from './cli-output.js';
 import { sanitizeLogLine } from './sanitize.js';
 import {
   type ActionInputs,
+  CHANNEL_PACKAGES,
   type CliOutcome,
   type CoreAdapter,
   type EvaluatedRun,
@@ -31,7 +32,8 @@ export function buildCliSpec(
   tempDir: string,
 ): SpawnSpec {
   const command = inputs.cliBin || (process.platform === 'win32' ? 'npx.cmd' : 'npx');
-  const baseArgs = inputs.cliBin ? [] : ['-y', `@talotrace/connect@${inputs.cliVersion}`];
+  const pkg = CHANNEL_PACKAGES[inputs.channel];
+  const baseArgs = inputs.cliBin ? [] : ['-y', `${pkg}@${inputs.cliVersion}`];
 
   const args: string[] = [
     ...baseArgs,

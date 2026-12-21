@@ -46,7 +46,8 @@ const baseInputs: ActionInputs = {
   timeout: '15m',
   comment: true,
   junitPath: 'reports/junit.xml',
-  cliVersion: '1.1.35',
+  channel: 'prod',
+  cliVersion: '1.1.37',
   cliBin: '',
   apiUrl: 'https://stg.api.talotrace.ai',
   githubToken: 'ghs_should_not_enter_cli',
@@ -67,7 +68,7 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
     expect(spec.command).toMatch(/^npx(?:\.cmd)?$/);
     expect(spec.args).toEqual([
       '-y',
-      '@talotrace/connect@1.1.35',
+      '@talotrace/connect@1.1.37',
       '--json',
       '--no-interactive',
       'ci',
@@ -100,6 +101,16 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
     expect(spec.env.TALOTRACE_URL).toBe('https://stg.api.talotrace.ai');
     expect(spec.env.GITHUB_TOKEN).toBeUndefined();
     expect(spec.env.GITHUB_STEP_SUMMARY).toBeUndefined();
+  });
+
+  it('selects @talotrace/connect-dev and @talotrace/connect-stg launchers for dev and stg channels', () => {
+    const devSpec = buildCliSpec({ ...baseInputs, channel: 'dev', apiUrl: '' }, {}, '/tmp/tt-dev');
+    expect(devSpec.args.slice(0, 2)).toEqual(['-y', '@talotrace/connect-dev@1.1.37']);
+    expect(devSpec.env.TALOTRACE_API_URL).toBeUndefined();
+
+    const stgSpec = buildCliSpec({ ...baseInputs, channel: 'stg', apiUrl: '' }, {}, '/tmp/tt-stg');
+    expect(stgSpec.args.slice(0, 2)).toEqual(['-y', '@talotrace/connect-stg@1.1.37']);
+    expect(stgSpec.env.TALOTRACE_API_URL).toBeUndefined();
   });
 
   it('parses @talotrace/connect NDJSON output cleanly on exit 0 and exit 1', () => {

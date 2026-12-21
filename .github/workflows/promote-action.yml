@@ -1,0 +1,137 @@
+name: Promote Action
+
+# Moves an already-released, Cosign-signed immutable vX.Y.Z tag across channels:
+#   dev (set by release-action.yml) -> stg (floating `stg` tag) -> prod (floating `v<MAJOR>` & `v<MAJOR>.<MINOR>` tags).
+# Nothing is rebuilt. Every promotion verifies the Cosign bundle and SHA-256 of action.yml, package.json, dist/*.js.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released tag to promote (e.g. v1.0.0 or v1.0.0-rc.1)
+        required: true
+        type: string
+      channel:
+        description: Target channel (stg moves @stg; prod moves @v1 + @v1.x and marks release latest)
+        required: true
+        type: choice
+        options:
+          - stg
+          - prod
+
+permissions: {}
+
+concurrency:
+  group: action-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote ${{ inputs.version }} to ${{ inputs.channel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_TAG: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - name: Restrict promotions to release owners
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          case "$ACTOR" in
+            duy-growtrics | waynele-growtrics) ;;
+            *) echo "::error::$ACTOR may not promote releases (allowed: duy-growtrics, waynele-growtrics)" >&2; exit 1 ;;
+          esac
+
+      - name: Validate tag format and prod prerelease guard
+        run: |
+          [[ "$VERSION_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-rc\.[0-9]+)?$ ]] || {
+            echo "::error::version must match vX.Y.Z or vX.Y.Z-rc.N (got $VERSION_TAG)" >&2
+            exit 1
+          }
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          rc="${BASH_REMATCH[4]}"
+          if [ "$CHANNEL" = "prod" ] && [ -n "$rc" ]; then
+            echo "::error::Cannot promote pre-release $VERSION_TAG to prod; cut a final vX.Y.Z tag first." >&2
+            exit 1
+          fi
+          {
+            echo "MAJOR_TAG=v${major}"
+            echo "MINOR_TAG=v${major}.${minor}"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout repository with full tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Checkout exact tagged commit
+        run: |
+          target_sha="$(git rev-parse --verify "refs/tags/${VERSION_TAG}^{commit}")"
+          git checkout --detach "$target_sha"
+          echo "TARGET_SHA=${target_sha}" >> "$GITHUB_ENV"
+          echo "NODE_VERSION=$(jq -r .runtimes.node release/toolchain.lock.json)" >> "$GITHUB_ENV"
+
+      - name: Setup Node from toolchain lock
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: Install pinned Cosign
+        run: release/install-tools.sh >> "$GITHUB_PATH"
+
+      - name: Download release manifest, verify Cosign signature, and verify checkout SHA-256s
+        run: |
+          mkdir -p verify-assets
+          gh release download "$VERSION_TAG" \
+            --pattern 'release-manifest.json' \
+            --pattern 'release-manifest.sigstore.json' \
+            --pattern 'dev-receipt.json' \
+            --dir verify-assets
+          if [ "$CHANNEL" = "prod" ]; then
+            gh release download "$VERSION_TAG" --pattern 'stg-receipt.json' --dir verify-assets || {
+              echo "::error::Cannot promote $VERSION_TAG to prod before stg promotion receipt exists." >&2
+              exit 1
+            }
+          fi
+          cosign verify-blob \
+            --bundle verify-assets/release-manifest.sigstore.json \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release-action.yml@refs/tags/${VERSION_TAG}" \
+            verify-assets/release-manifest.json
+          node scripts/release-manifest.mjs verify \
+            --manifest verify-assets/release-manifest.json \
+            --tag "$VERSION_TAG" \
+            --commit "$TARGET_SHA"
+
+      - name: Advance channel floating tag(s) and upload promotion receipt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$CHANNEL" = "stg" ]; then
+            git tag -f -a stg "$TARGET_SHA" -m "Promote ${VERSION_TAG} (${TARGET_SHA}) to stg channel"
+            git push origin refs/tags/stg --force
+            moved_tags='["stg"]'
+          else
+            git tag -f -a "$MAJOR_TAG" "$TARGET_SHA" -m "Promote ${VERSION_TAG} (${TARGET_SHA}) to ${MAJOR_TAG}"
+            git tag -f -a "$MINOR_TAG" "$TARGET_SHA" -m "Promote ${VERSION_TAG} (${TARGET_SHA}) to ${MINOR_TAG}"
+            git push origin "refs/tags/${MAJOR_TAG}" "refs/tags/${MINOR_TAG}" --force
+            gh release edit "$VERSION_TAG" --prerelease=false --latest
+            moved_tags="$(jq -nc --arg maj "$MAJOR_TAG" --arg min "$MINOR_TAG" '[$maj, $min]')"
+          fi
+          jq -n \
+            --arg channel "$CHANNEL" \
+            --arg tag "$VERSION_TAG" \
+            --arg sha "$TARGET_SHA" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg actor "$GITHUB_ACTOR" \
+            --arg promoted_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson moved_tags "$moved_tags" \
+            '{channel:$channel, tag:$tag, source_commit:$sha, moved_tags:$moved_tags, run_id:$run_id, actor:$actor, promoted_at:$promoted_at}' \
+            > "verify-assets/${CHANNEL}-receipt.json"
+          gh release upload "$VERSION_TAG" "verify-assets/${CHANNEL}-receipt.json" --clobber

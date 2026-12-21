@@ -10,7 +10,14 @@ import {
   sanitizeMultilineText,
   sanitizeUrl,
 } from './sanitize.js';
-import type { EvaluatedRun, FetchLike, FindingItem } from './types.js';
+import {
+  CHANNEL_PACKAGES,
+  type ChannelName,
+  DEFAULT_CHANNEL,
+  type EvaluatedRun,
+  type FetchLike,
+  type FindingItem,
+} from './types.js';
 
 export const COMMENT_MARKER = '<!-- talotrace:pr-report:v1 -->';
 
@@ -68,7 +75,9 @@ function buildAgentBlockContent(
   run: EvaluatedRun,
   targetUrl: string,
   bugs: readonly FindingItem[],
+  channel: ChannelName,
 ): string {
+  const pkg = CHANNEL_PACKAGES[channel];
   const lines: string[] = [];
   const safeTarget = sanitizeUrl(targetUrl) || sanitizeInline(targetUrl);
   lines.push(`TaloTrace QA Report (${run.verdict.toUpperCase()})`);
@@ -101,7 +110,7 @@ function buildAgentBlockContent(
     }
     if (run.outcome.sessionId && bug.id) {
       lines.push(
-        `   Inspect: npx -y @talotrace/connect report ${sanitizeInline(run.outcome.sessionId)} --bug ${sanitizeInline(bug.id)}`,
+        `   Inspect: npx -y ${pkg} report ${sanitizeInline(run.outcome.sessionId)} --bug ${sanitizeInline(bug.id)}`,
       );
     }
   }
@@ -119,6 +128,7 @@ export function renderReportMarkdown(
   targetUrl: string,
   runtimeSecrets: readonly string[] = [],
   includeMarker = true,
+  channel: ChannelName = DEFAULT_CHANNEL,
 ): string {
   const sections: string[] = [];
   if (includeMarker) {
@@ -164,7 +174,7 @@ export function renderReportMarkdown(
     }
     sections.push(tableLines.join('\n'));
 
-    const agentContent = buildAgentBlockContent(run, targetUrl, bugs);
+    const agentContent = buildAgentBlockContent(run, targetUrl, bugs, channel);
     const fenced = fenceBlock(agentContent, 'text');
     sections.push(
       `<details>\n<summary>Copy for your coding agent</summary>\n\n${fenced}\n\n</details>`,
