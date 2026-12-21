@@ -137,7 +137,7 @@ jobs:
 | `brief-file` | No | — | Path to a brief file. Mutually exclusive with `brief`. |
 | `ports` | No | — | Comma-separated extra localhost ports (only valid with a loopback `http://` `target-url`). |
 | `header-env` | No | — | Newline- or comma-separated `Header-Name=ENV_VAR` entries masked and sealed client-side. |
-| `env-file` | No | — | Path to an env file whose secret values are masked and sealed client-side. |
+| `env-file` | No | — | Path to an env file whose secret values are masked and passed to the CLI via `--secrets-file` for client-side sealing. |
 | `effort` | No | `medium` | Session effort: `low`, `medium`, or `high`. |
 | `fail-on` | No | `high` | Minimum confirmed bug severity that fails the job: `critical`, `high`, `medium`, `low`, or `none`. |
 | `timeout` | No | — | Max wait duration (e.g. `15m`, `1h`). |

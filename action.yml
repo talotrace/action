@@ -25,7 +25,7 @@ inputs:
     description: 'Newline- or comma-separated Header-Name=ENV_VAR entries sealed client-side for protected previews (for example "x-vercel-protection-bypass=VERCEL_BYPASS").'
     required: false
   env-file:
-    description: 'Optional path to an environment file whose secret values are sealed client-side.'
+    description: 'Optional path to an environment file whose secret values are masked and passed to the CLI via --secrets-file for client-side sealing.'
     required: false
   effort:
     description: 'Session effort level: low, medium, or high.'

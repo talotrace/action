@@ -63,7 +63,7 @@ export function buildCliSpec(
     args.push('--header-env', `${entry.headerName}=${entry.envVar}`);
   }
   if (inputs.envFile) {
-    args.push('--env-file', inputs.envFile);
+    args.push('--secrets-file', inputs.envFile);
   }
   if (inputs.timeout) {
     args.push('--timeout', inputs.timeout);
@@ -75,6 +75,7 @@ export function buildCliSpec(
     TALOTRACE_API_KEY: inputs.apiKey,
   };
   delete childEnv.GITHUB_TOKEN;
+  delete childEnv.GITHUB_STEP_SUMMARY;
 
   if (inputs.apiUrl) {
     childEnv.TALOTRACE_API_URL = inputs.apiUrl;
@@ -150,6 +151,10 @@ export async function runCli(
     const parts = stderrRemainder.split(/\r?\n/);
     stderrRemainder = parts.pop() ?? '';
     for (const line of parts) {
+      const startedMatch = /\bstarted\s+(ses_[A-Za-z0-9]+)/.exec(line);
+      if (startedMatch?.[1]) {
+        core.saveState(STATE_SESSION_ID, startedMatch[1]);
+      }
       if (line.trim().length > 0) {
         core.info(sanitizeLogLine(line, runtimeSecrets));
       }

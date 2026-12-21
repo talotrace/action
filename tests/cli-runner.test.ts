@@ -53,10 +53,15 @@ const baseInputs: ActionInputs = {
 };
 
 describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess execution', () => {
-  it('builds safe argv array with pinned npx package, no shell string, and strips GITHUB_TOKEN', () => {
+  it('builds safe argv array with pinned npx package, --secrets-file, no shell string, and strips GITHUB_TOKEN / GITHUB_STEP_SUMMARY', () => {
     const spec = buildCliSpec(
       baseInputs,
-      { PATH: '/usr/bin', GITHUB_TOKEN: 'ghs_secret_parent', VERCEL_BYPASS: 'bypass123' },
+      {
+        PATH: '/usr/bin',
+        GITHUB_TOKEN: 'ghs_secret_parent',
+        GITHUB_STEP_SUMMARY: '/tmp/summary.md',
+        VERCEL_BYPASS: 'bypass123',
+      },
       '/tmp/tt-out',
     );
     expect(spec.command).toMatch(/^npx(?:\.cmd)?$/);
@@ -82,17 +87,19 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
       '8080,5432',
       '--header-env',
       'x-vercel-protection-bypass=VERCEL_BYPASS',
-      '--env-file',
+      '--secrets-file',
       '.env.ci',
       '--timeout',
       '15m',
     ]);
+    expect(spec.args).not.toContain('--env-file');
     expect(spec.args).not.toContain('--test');
     expect(spec.args).not.toContain('--max-credits');
     expect(spec.env.TALOTRACE_API_KEY).toBe('ttk_live_testkey1234');
     expect(spec.env.TALOTRACE_API_URL).toBe('https://stg.api.talotrace.ai');
     expect(spec.env.TALOTRACE_URL).toBe('https://stg.api.talotrace.ai');
     expect(spec.env.GITHUB_TOKEN).toBeUndefined();
+    expect(spec.env.GITHUB_STEP_SUMMARY).toBeUndefined();
   });
 
   it('parses @talotrace/connect NDJSON output cleanly on exit 0 and exit 1', () => {
@@ -138,6 +145,50 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
     expect(evaluateOutcome(parsed, 1, 'high').exitCode).toBe(EXIT_PASS);
     expect(evaluateOutcome(parsed, 1, 'medium').exitCode).toBe(EXIT_BUG);
     expect(evaluateOutcome(parsed, 1, 'none').exitCode).toBe(EXIT_PASS);
+  });
+
+  it('parses single pretty-printed JSON envelope with findings/verdict and nothing_to_test cleanly', () => {
+    const prettyNothingToTest = JSON.stringify(
+      {
+        schema_version: 2,
+        ok: true,
+        data: {
+          status: '',
+          passed: true,
+          exit_code: 0,
+          reason: 'nothing to test: no user-facing files changed',
+          nothing_to_test: true,
+          bugs: null,
+          flags: null,
+          earlier_bugs: null,
+          not_covered: null,
+        },
+      },
+      null,
+      2,
+    );
+    const parsedSkip = parseCliStdout(prettyNothingToTest, 0);
+    expect(parsedSkip.nothingToTest).toBe(true);
+    expect(parsedSkip.bugs).toEqual([]);
+    const evalSkip = evaluateOutcome(parsedSkip, 0, 'high');
+    expect(evalSkip.verdict).toBe('skipped');
+    expect(evalSkip.exitCode).toBe(EXIT_PASS);
+
+    const withFindings = JSON.stringify({
+      schema_version: 2,
+      ok: false,
+      data: {
+        session_id: 'ses_01FINDINGS0000000000000001',
+        verdict: 'failed',
+        findings: [
+          { finding_id: 'fnd_bug1', kind: 'bug', name: 'Crash on save', severity: 'critical', category: 'functional' },
+          { finding_id: 'fnd_flag1', kind: 'flag', name: 'Minor copy note', severity: 'low', category: 'content' },
+        ],
+      },
+    });
+    const parsedFindings = parseCliStdout(withFindings, 1);
+    expect(parsedFindings.bugs).toHaveLength(1);
+    expect(parsedFindings.bugs[0]?.id).toBe('fnd_bug1');
   });
 
   it('maps auth (10 / 3) to exit 3 and usage (2) to exit 2', () => {

@@ -120,14 +120,31 @@ function extractOutcomeFromObject(
   fallbackSessionId: string,
   fallbackWebUrl: string,
 ): CliOutcome {
+  const verdictText = asString(data.verdict).toLowerCase();
+  const passed =
+    typeof data.passed === 'boolean'
+      ? data.passed
+      : verdictText === 'passed' || verdictText === 'skipped';
+  const bugs = Array.isArray(data.bugs)
+    ? parseFindings(data.bugs)
+    : Array.isArray(data.findings)
+      ? parseFindings(
+          data.findings.filter((item) => {
+            const rec = asRecord(item);
+            const kind = rec ? asString(rec.kind).toLowerCase() : '';
+            return kind === '' || kind === 'bug';
+          }),
+        )
+      : [];
+
   return {
     sessionId: asString(data.session_id) || fallbackSessionId,
-    status: asString(data.status),
-    passed: asBoolean(data.passed),
+    status: asString(data.status) || verdictText,
+    passed,
     exitCode: asNumber(data.exit_code, rawExitCode),
     reason: asString(data.reason),
     nothingToTest: asBoolean(data.nothing_to_test),
-    bugs: parseFindings(data.bugs),
+    bugs,
     flags: parseFindings(data.flags),
     earlierBugs: parseEarlierBugs(data.earlier_bugs),
     notCovered: parseCoverageGaps(data.not_covered),
@@ -138,28 +155,47 @@ function extractOutcomeFromObject(
   };
 }
 
+function collectJsonObjects(stdout: string): readonly Record<string, unknown>[] {
+  const trimmed = stdout.trim();
+  if (!trimmed) {
+    return [];
+  }
+  try {
+    const whole: unknown = JSON.parse(trimmed);
+    const rec = asRecord(whole);
+    if (rec) {
+      return [rec];
+    }
+  } catch {
+    // Fall through to NDJSON line-by-line parsing.
+  }
+
+  const objects: Record<string, unknown>[] = [];
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      continue;
+    }
+    try {
+      const parsed: unknown = JSON.parse(line);
+      const rec = asRecord(parsed);
+      if (rec) {
+        objects.push(rec);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return objects;
+}
+
 export function parseCliStdout(stdout: string, rawExitCode: number): CliOutcome {
   let sessionId = '';
   let webUrl = '';
   let outcome: CliOutcome | null = null;
   let problemReason = '';
 
-  const lines = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
-  for (const line of lines) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const rec = asRecord(parsed);
-    if (!rec) {
-      continue;
-    }
+  for (const rec of collectJsonObjects(stdout)) {
     if (typeof rec.event === 'string') {
       const evData = asRecord(rec.data);
       if (evData) {
@@ -184,7 +220,7 @@ export function parseCliStdout(stdout: string, rawExitCode: number): CliOutcome 
       }
       continue;
     }
-    if ('session_id' in rec || 'bugs' in rec || 'passed' in rec || 'verdict' in rec) {
+    if ('session_id' in rec || 'bugs' in rec || 'findings' in rec || 'passed' in rec || 'verdict' in rec) {
       outcome = extractOutcomeFromObject(rec, rawExitCode, sessionId, webUrl);
     }
   }

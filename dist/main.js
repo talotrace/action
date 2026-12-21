@@ -19826,14 +19826,23 @@ function parseCoverageGaps(value) {
   return items;
 }
 function extractOutcomeFromObject(data, rawExitCode, fallbackSessionId, fallbackWebUrl) {
+  const verdictText = asString(data.verdict).toLowerCase();
+  const passed = typeof data.passed === "boolean" ? data.passed : verdictText === "passed" || verdictText === "skipped";
+  const bugs = Array.isArray(data.bugs) ? parseFindings(data.bugs) : Array.isArray(data.findings) ? parseFindings(
+    data.findings.filter((item) => {
+      const rec = asRecord(item);
+      const kind = rec ? asString(rec.kind).toLowerCase() : "";
+      return kind === "" || kind === "bug";
+    })
+  ) : [];
   return {
     sessionId: asString(data.session_id) || fallbackSessionId,
-    status: asString(data.status),
-    passed: asBoolean(data.passed),
+    status: asString(data.status) || verdictText,
+    passed,
     exitCode: asNumber(data.exit_code, rawExitCode),
     reason: asString(data.reason),
     nothingToTest: asBoolean(data.nothing_to_test),
-    bugs: parseFindings(data.bugs),
+    bugs,
     flags: parseFindings(data.flags),
     earlierBugs: parseEarlierBugs(data.earlier_bugs),
     notCovered: parseCoverageGaps(data.not_covered),
@@ -19843,23 +19852,43 @@ function extractOutcomeFromObject(data, rawExitCode, fallbackSessionId, fallback
     commentUrl: asString(data.comment_url)
   };
 }
+function collectJsonObjects(stdout) {
+  const trimmed = stdout.trim();
+  if (!trimmed) {
+    return [];
+  }
+  try {
+    const whole = JSON.parse(trimmed);
+    const rec = asRecord(whole);
+    if (rec) {
+      return [rec];
+    }
+  } catch {
+  }
+  const objects = [];
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(line);
+      const rec = asRecord(parsed);
+      if (rec) {
+        objects.push(rec);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return objects;
+}
 function parseCliStdout(stdout, rawExitCode) {
   let sessionId = "";
   let webUrl = "";
   let outcome = null;
   let problemReason = "";
-  const lines = stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
-  for (const line of lines) {
-    let parsed;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const rec = asRecord(parsed);
-    if (!rec) {
-      continue;
-    }
+  for (const rec of collectJsonObjects(stdout)) {
     if (typeof rec.event === "string") {
       const evData = asRecord(rec.data);
       if (evData) {
@@ -19884,7 +19913,7 @@ function parseCliStdout(stdout, rawExitCode) {
       }
       continue;
     }
-    if ("session_id" in rec || "bugs" in rec || "passed" in rec || "verdict" in rec) {
+    if ("session_id" in rec || "bugs" in rec || "findings" in rec || "passed" in rec || "verdict" in rec) {
       outcome = extractOutcomeFromObject(rec, rawExitCode, sessionId, webUrl);
     }
   }
@@ -20158,7 +20187,7 @@ function buildCliSpec(inputs, parentEnv, tempDir) {
     args.push("--header-env", `${entry.headerName}=${entry.envVar}`);
   }
   if (inputs.envFile) {
-    args.push("--env-file", inputs.envFile);
+    args.push("--secrets-file", inputs.envFile);
   }
   if (inputs.timeout) {
     args.push("--timeout", inputs.timeout);
@@ -20169,6 +20198,7 @@ function buildCliSpec(inputs, parentEnv, tempDir) {
     TALOTRACE_API_KEY: inputs.apiKey
   };
   delete childEnv.GITHUB_TOKEN;
+  delete childEnv.GITHUB_STEP_SUMMARY;
   if (inputs.apiUrl) {
     childEnv.TALOTRACE_API_URL = inputs.apiUrl;
     childEnv.TALOTRACE_URL = inputs.apiUrl;
@@ -20227,6 +20257,10 @@ async function runCli(inputs, core, parentEnv, runtimeSecrets, cwd = process.cwd
     const parts = stderrRemainder.split(/\r?\n/);
     stderrRemainder = parts.pop() ?? "";
     for (const line of parts) {
+      const startedMatch = /\bstarted\s+(ses_[A-Za-z0-9]+)/.exec(line);
+      if (startedMatch?.[1]) {
+        core.saveState(STATE_SESSION_ID, startedMatch[1]);
+      }
       if (line.trim().length > 0) {
         core.info(sanitizeLogLine(line, runtimeSecrets));
       }
