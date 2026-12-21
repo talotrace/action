@@ -1,0 +1,26 @@
+{
+  "name": "@talotrace/action",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Official TaloTrace node24 GitHub Action for brief-driven PR tests, deploy previews, local CI stacks, and post-deploy gates.",
+  "type": "module",
+  "packageManager": "pnpm@10.21.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node scripts/build.mjs",
+    "check:dist": "pnpm build && git diff --exit-code dist/"
+  },
+  "dependencies": {
+    "@actions/core": "3.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.1.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

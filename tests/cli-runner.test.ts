@@ -1,0 +1,222 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { evaluateOutcome, parseCliStdout } from '../src/cli-output.js';
+import { buildCliSpec, runCli } from '../src/cli-runner.js';
+import {
+  type ActionInputs,
+  EXIT_AUTH,
+  EXIT_BUG,
+  EXIT_PASS,
+  EXIT_USAGE,
+  STATE_CHILD_PID,
+  STATE_SESSION_ID,
+  STATE_TEMP_DIR,
+} from '../src/types.js';
+import { createFakeCore } from './helpers.js';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+const baseInputs: ActionInputs = {
+  apiKey: 'ttk_live_testkey1234',
+  targetUrl: 'http://localhost:3000',
+  brief: 'Verify checkout flow',
+  briefFile: '',
+  ports: [8080, 5432],
+  headerEnvs: [{ headerName: 'x-vercel-protection-bypass', envVar: 'VERCEL_BYPASS' }],
+  envFile: '.env.ci',
+  effort: 'high',
+  failOn: 'high',
+  timeout: '15m',
+  comment: true,
+  junitPath: 'reports/junit.xml',
+  cliVersion: '1.1.35',
+  cliBin: '',
+  apiUrl: 'https://stg.api.talotrace.ai',
+  githubToken: 'ghs_should_not_enter_cli',
+};
+
+describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess execution', () => {
+  it('builds safe argv array with pinned npx package, no shell string, and strips GITHUB_TOKEN', () => {
+    const spec = buildCliSpec(
+      baseInputs,
+      { PATH: '/usr/bin', GITHUB_TOKEN: 'ghs_secret_parent', VERCEL_BYPASS: 'bypass123' },
+      '/tmp/tt-out',
+    );
+    expect(spec.command).toMatch(/^npx(?:\.cmd)?$/);
+    expect(spec.args).toEqual([
+      '-y',
+      '@talotrace/connect@1.1.35',
+      '--json',
+      '--no-interactive',
+      'ci',
+      '--target-url',
+      'http://localhost:3000',
+      '--effort',
+      'high',
+      '--comment',
+      'never',
+      '--out',
+      '/tmp/tt-out',
+      '--junit',
+      'reports/junit.xml',
+      '--brief',
+      'Verify checkout flow',
+      '--ports',
+      '8080,5432',
+      '--header-env',
+      'x-vercel-protection-bypass=VERCEL_BYPASS',
+      '--env-file',
+      '.env.ci',
+      '--timeout',
+      '15m',
+    ]);
+    expect(spec.args).not.toContain('--test');
+    expect(spec.args).not.toContain('--max-credits');
+    expect(spec.env.TALOTRACE_API_KEY).toBe('ttk_live_testkey1234');
+    expect(spec.env.TALOTRACE_API_URL).toBe('https://stg.api.talotrace.ai');
+    expect(spec.env.TALOTRACE_URL).toBe('https://stg.api.talotrace.ai');
+    expect(spec.env.GITHUB_TOKEN).toBeUndefined();
+  });
+
+  it('parses @talotrace/connect NDJSON output cleanly on exit 0 and exit 1', () => {
+    const stdout = [
+      JSON.stringify({
+        schema_version: 2,
+        event: 'started',
+        data: { session_id: 'ses_01J0000000000000000000000A', web_url: 'https://app.talotrace.ai/s/1' },
+      }),
+      JSON.stringify({
+        schema_version: 2,
+        ok: false,
+        data: {
+          session_id: 'ses_01J0000000000000000000000A',
+          status: 'findings',
+          passed: false,
+          exit_code: 1,
+          reason: '1 bug confirmed in this change',
+          nothing_to_test: false,
+          bugs: [
+            {
+              finding_id: 'fnd_1',
+              name: 'Coupon not applied',
+              severity: 'medium',
+              category: 'functional',
+            },
+          ],
+          flags: [],
+          earlier_bugs: [],
+          not_covered: [],
+          web_url: 'https://app.talotrace.ai/s/1',
+          junit: 'talotrace-junit.xml',
+        },
+      }),
+    ].join('\n');
+
+    const parsed = parseCliStdout(stdout, 1);
+    expect(parsed.sessionId).toBe('ses_01J0000000000000000000000A');
+    expect(parsed.bugs).toHaveLength(1);
+    expect(parsed.bugs[0]?.severity).toBe('medium');
+
+    // Medium bug with fail-on=high downgrades to pass (exit 0); with fail-on=medium fails (exit 1).
+    expect(evaluateOutcome(parsed, 1, 'high').exitCode).toBe(EXIT_PASS);
+    expect(evaluateOutcome(parsed, 1, 'medium').exitCode).toBe(EXIT_BUG);
+    expect(evaluateOutcome(parsed, 1, 'none').exitCode).toBe(EXIT_PASS);
+  });
+
+  it('maps auth (10 / 3) to exit 3 and usage (2) to exit 2', () => {
+    const problemJson = JSON.stringify({
+      schema_version: 2,
+      ok: false,
+      problem: { code: 'LOGIN_REQUIRED', detail: 'invalid api key' },
+    });
+    const parsedAuth = parseCliStdout(problemJson, 10);
+    const evalAuth = evaluateOutcome(parsedAuth, 10, 'high');
+    expect(evalAuth.exitCode).toBe(EXIT_AUTH);
+    expect(evalAuth.verdict).toBe('error');
+
+    const evalUsage = evaluateOutcome(parseCliStdout('', 2), 2, 'high');
+    expect(evalUsage.exitCode).toBe(EXIT_USAGE);
+  });
+
+  it('spawns a real local cli-bin executable, passes TALOTRACE_API_URL, redacts stderr, and clears PID state on exit', async () => {
+    const dir = makeTempDir('tt-cli-bin-');
+    const stubPath = path.join(dir, 'fake-talotrace');
+    const junitFile = path.join(dir, 'out.xml');
+
+    const script = `#!/usr/bin/env node
+const fs = require('node:fs');
+process.stderr.write('::stop-commands::evil token=ttk_live_testkey1234 api=' + process.env.TALOTRACE_API_URL + '\\n');
+const junitIdx = process.argv.indexOf('--junit');
+if (junitIdx !== -1 && process.argv[junitIdx + 1]) {
+  fs.writeFileSync(process.argv[junitIdx + 1], '<testsuites/>', 'utf8');
+}
+console.log(JSON.stringify({
+  schema_version: 2,
+  ok: true,
+  data: {
+    session_id: 'ses_01TESTSESSION0000000000001',
+    status: 'ready',
+    passed: true,
+    exit_code: 0,
+    reason: 'no bug confirmed in this change',
+    nothing_to_test: false,
+    bugs: [],
+    flags: [],
+    earlier_bugs: [],
+    not_covered: [],
+    web_url: 'https://app.talotrace.ai/prj_1/sessions/ses_01TESTSESSION0000000000001',
+    junit: process.argv[junitIdx + 1] || '',
+  },
+}));
+`;
+    fs.writeFileSync(stubPath, script, { mode: 0o755 });
+
+    const rec = createFakeCore();
+    const evaluated = await runCli(
+      {
+        ...baseInputs,
+        brief: '',
+        ports: [],
+        headerEnvs: [],
+        envFile: '',
+        cliBin: stubPath,
+        junitPath: junitFile,
+      },
+      rec.core,
+      { PATH: process.env.PATH, RUNNER_TEMP: dir },
+      [baseInputs.apiKey],
+      dir,
+    );
+
+    expect(evaluated.exitCode).toBe(EXIT_PASS);
+    expect(evaluated.verdict).toBe('passed');
+    expect(evaluated.outcome.sessionId).toBe('ses_01TESTSESSION0000000000001');
+    expect(evaluated.outcome.junitPath).toBe(junitFile);
+    expect(fs.existsSync(junitFile)).toBe(true);
+    expect(rec.states[STATE_SESSION_ID]).toBe('ses_01TESTSESSION0000000000001');
+    expect(rec.states[STATE_CHILD_PID]).toBe('');
+    expect(rec.states[STATE_TEMP_DIR]).toContain('talotrace-artifacts-');
+
+    const logged = rec.infos.join('\n');
+    expect(logged).toContain('https://stg.api.talotrace.ai');
+    expect(logged).not.toContain('::stop-commands::');
+    expect(logged).not.toContain('ttk_live_testkey1234');
+  });
+});

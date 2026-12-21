@@ -1,0 +1,289 @@
+import {
+  type CliOutcome,
+  type CoverageGapItem,
+  EXIT_AUTH,
+  EXIT_BUG,
+  EXIT_PASS,
+  EXIT_USAGE,
+  type EarlierBugItem,
+  type EvaluatedRun,
+  type FailOnLevel,
+  type FindingItem,
+  type VerdictStatus,
+} from './types.js';
+
+const SEVERITY_RANK: Readonly<Record<string, number>> = {
+  critical: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
+const FAIL_ON_RANK: Readonly<Record<FailOnLevel, number>> = {
+  critical: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+  none: Number.POSITIVE_INFINITY,
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function asBoolean(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : false;
+}
+
+function asNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function parseFindings(value: unknown): readonly FindingItem[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const items: FindingItem[] = [];
+  for (const entry of value) {
+    const rec = asRecord(entry);
+    if (!rec) {
+      continue;
+    }
+    const id = asString(rec.finding_id) || asString(rec.id);
+    const name = asString(rec.name) || asString(rec.title) || 'Unnamed issue';
+    const severity = asString(rec.severity) || 'medium';
+    const category = asString(rec.category) || 'general';
+    const repro = asString(rec.repro) || asString(rec.reproduction_steps) || asString(rec.summary);
+    const route = asString(rec.route) || asString(rec.url);
+    const summary = asString(rec.summary);
+    items.push({
+      id,
+      name,
+      severity,
+      category,
+      ...(repro ? { repro } : {}),
+      ...(route ? { route } : {}),
+      ...(summary ? { summary } : {}),
+    });
+  }
+  return items;
+}
+
+function parseEarlierBugs(value: unknown): readonly EarlierBugItem[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const items: EarlierBugItem[] = [];
+  for (const entry of value) {
+    const rec = asRecord(entry);
+    if (!rec) {
+      continue;
+    }
+    const name = asString(rec.name);
+    if (!name) {
+      continue;
+    }
+    items.push({ id: asString(rec.finding_id) || asString(rec.id), name });
+  }
+  return items;
+}
+
+function parseCoverageGaps(value: unknown): readonly CoverageGapItem[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const items: CoverageGapItem[] = [];
+  for (const entry of value) {
+    const rec = asRecord(entry);
+    if (!rec) {
+      continue;
+    }
+    const area = asString(rec.area);
+    const reason = asString(rec.reason);
+    const note = asString(rec.note);
+    if (area || reason) {
+      items.push({ area, reason, ...(note ? { note } : {}) });
+    }
+  }
+  return items;
+}
+
+function extractOutcomeFromObject(
+  data: Record<string, unknown>,
+  rawExitCode: number,
+  fallbackSessionId: string,
+  fallbackWebUrl: string,
+): CliOutcome {
+  return {
+    sessionId: asString(data.session_id) || fallbackSessionId,
+    status: asString(data.status),
+    passed: asBoolean(data.passed),
+    exitCode: asNumber(data.exit_code, rawExitCode),
+    reason: asString(data.reason),
+    nothingToTest: asBoolean(data.nothing_to_test),
+    bugs: parseFindings(data.bugs),
+    flags: parseFindings(data.flags),
+    earlierBugs: parseEarlierBugs(data.earlier_bugs),
+    notCovered: parseCoverageGaps(data.not_covered),
+    webUrl: asString(data.web_url) || fallbackWebUrl,
+    reportDirectory: asString(data.report_directory),
+    junitPath: asString(data.junit),
+    commentUrl: asString(data.comment_url),
+  };
+}
+
+export function parseCliStdout(stdout: string, rawExitCode: number): CliOutcome {
+  let sessionId = '';
+  let webUrl = '';
+  let outcome: CliOutcome | null = null;
+  let problemReason = '';
+
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  for (const line of lines) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const rec = asRecord(parsed);
+    if (!rec) {
+      continue;
+    }
+    if (typeof rec.event === 'string') {
+      const evData = asRecord(rec.data);
+      if (evData) {
+        sessionId = asString(evData.session_id) || sessionId;
+        webUrl = asString(evData.web_url) || webUrl;
+      }
+      continue;
+    }
+    if ('problem' in rec) {
+      const problem = asRecord(rec.problem);
+      if (problem) {
+        const code = asString(problem.code);
+        const detail = asString(problem.detail) || asString(problem.title);
+        problemReason = code && detail ? `${code}: ${detail}` : detail || code;
+      }
+      continue;
+    }
+    if ('data' in rec && 'ok' in rec) {
+      const data = asRecord(rec.data);
+      if (data) {
+        outcome = extractOutcomeFromObject(data, rawExitCode, sessionId, webUrl);
+      }
+      continue;
+    }
+    if ('session_id' in rec || 'bugs' in rec || 'passed' in rec || 'verdict' in rec) {
+      outcome = extractOutcomeFromObject(rec, rawExitCode, sessionId, webUrl);
+    }
+  }
+
+  if (outcome) {
+    return outcome;
+  }
+
+  return {
+    sessionId,
+    status: rawExitCode === 0 ? 'completed' : 'error',
+    passed: rawExitCode === 0,
+    exitCode: rawExitCode,
+    reason:
+      problemReason ||
+      (rawExitCode === 0
+        ? 'Session completed with no confirmed bugs.'
+        : `TaloTrace CLI exited with code ${rawExitCode}.`),
+    nothingToTest: false,
+    bugs: [],
+    flags: [],
+    earlierBugs: [],
+    notCovered: [],
+    webUrl,
+    reportDirectory: '',
+    junitPath: '',
+    commentUrl: '',
+  };
+}
+
+export function evaluateOutcome(
+  outcome: CliOutcome,
+  rawExitCode: number,
+  failOn: FailOnLevel,
+): EvaluatedRun {
+  if (rawExitCode === EXIT_AUTH || rawExitCode === 10) {
+    return {
+      outcome,
+      verdict: 'error',
+      exitCode: EXIT_AUTH,
+      summaryReason: outcome.reason || 'TaloTrace authentication failed (check api-key).',
+    };
+  }
+  if (rawExitCode === EXIT_USAGE) {
+    return {
+      outcome,
+      verdict: 'error',
+      exitCode: EXIT_USAGE,
+      summaryReason: outcome.reason || 'Invalid TaloTrace CLI usage or configuration.',
+    };
+  }
+  if (rawExitCode === EXIT_PASS) {
+    const verdict: VerdictStatus = outcome.nothingToTest ? 'skipped' : 'passed';
+    return {
+      outcome,
+      verdict,
+      exitCode: EXIT_PASS,
+      summaryReason: outcome.reason || (outcome.nothingToTest ? 'No user-facing changes.' : 'Passed.'),
+    };
+  }
+  if (rawExitCode === EXIT_BUG) {
+    if (outcome.bugs.length > 0) {
+      const threshold = FAIL_ON_RANK[failOn];
+      const blockingBugs = outcome.bugs.filter((bug) => {
+        const rank = SEVERITY_RANK[bug.severity.toLowerCase()] ?? SEVERITY_RANK.high ?? 3;
+        return rank >= threshold;
+      });
+      if (blockingBugs.length === 0) {
+        return {
+          outcome,
+          verdict: 'passed',
+          exitCode: EXIT_PASS,
+          summaryReason:
+            failOn === 'none'
+              ? `${outcome.bugs.length} bug(s) reported, ignored due to fail-on=none.`
+              : `${outcome.bugs.length} bug(s) reported, none at or above fail-on=${failOn}.`,
+        };
+      }
+      return {
+        outcome,
+        verdict: 'failed',
+        exitCode: EXIT_BUG,
+        summaryReason:
+          outcome.reason ||
+          `${blockingBugs.length} confirmed bug(s) at or above fail-on=${failOn}.`,
+      };
+    }
+    return {
+      outcome,
+      verdict: 'failed',
+      exitCode: EXIT_BUG,
+      summaryReason: outcome.reason || 'TaloTrace session failed.',
+    };
+  }
+
+  return {
+    outcome,
+    verdict: 'error',
+    exitCode: rawExitCode,
+    summaryReason: outcome.reason || `TaloTrace exited with status ${rawExitCode}.`,
+  };
+}

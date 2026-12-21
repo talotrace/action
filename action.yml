@@ -1,0 +1,82 @@
+name: 'TaloTrace'
+description: 'Run brief-driven TaloTrace AI QA sessions on pull requests, deploy previews, local CI stacks, and post-deploy gates.'
+author: 'TaloTrace'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  api-key:
+    description: 'TaloTrace project API key (ttk_...). Missing on a fork PR skips cleanly with exit 0; missing on a same-repo PR or push fails with exit 3.'
+    required: false
+  target-url:
+    description: 'Target URL to test (deploy preview URL, staging URL, or http://localhost:<port>).'
+    required: true
+  brief:
+    description: 'Inline brief instructions for the session. Mutually exclusive with brief-file.'
+    required: false
+  brief-file:
+    description: 'Path to a brief file (Markdown or plain text). Mutually exclusive with brief.'
+    required: false
+  ports:
+    description: 'Comma-separated extra localhost ports to tunnel alongside a localhost target-url (for example "8080,5432").'
+    required: false
+  header-env:
+    description: 'Newline- or comma-separated Header-Name=ENV_VAR entries sealed client-side for protected previews (for example "x-vercel-protection-bypass=VERCEL_BYPASS").'
+    required: false
+  env-file:
+    description: 'Optional path to an environment file whose secret values are sealed client-side.'
+    required: false
+  effort:
+    description: 'Session effort level: low, medium, or high.'
+    required: false
+    default: 'medium'
+  fail-on:
+    description: 'Minimum confirmed bug severity that fails the job: critical, high, medium, low, or none.'
+    required: false
+    default: 'high'
+  timeout:
+    description: 'Maximum duration to wait for the session (for example "15m", "30m", "1h").'
+    required: false
+  comment:
+    description: 'Whether to post or update a single sticky PR comment (true or false).'
+    required: false
+    default: 'true'
+  junit:
+    description: 'Path where the JUnit XML report should be written.'
+    required: false
+    default: 'talotrace-junit.xml'
+  cli-version:
+    description: 'Pinned @talotrace/connect npm version to run (exact semver, never latest).'
+    required: false
+    default: '1.1.35'
+  cli-bin:
+    description: 'Optional local binary override for @talotrace/connect (for local or CI testing).'
+    required: false
+  api-url:
+    description: 'Optional TaloTrace API origin override, passed as TALOTRACE_API_URL (and TALOTRACE_URL) for staging or local-stack testing.'
+    required: false
+  github-token:
+    description: 'GitHub token used for deployment_status PR lookup and sticky PR comments.'
+    required: false
+    default: '${{ github.token }}'
+
+outputs:
+  session-id:
+    description: 'TaloTrace session ID if a session started.'
+  web-url:
+    description: 'TaloTrace web UI URL for the session.'
+  verdict:
+    description: 'Final run verdict: passed, failed, skipped, or error.'
+  bug-count:
+    description: 'Number of confirmed open bugs reported by the session.'
+  junit-path:
+    description: 'Path to the JUnit XML report if written.'
+  exit-code:
+    description: 'Final action exit code (0 pass/skip, 1 confirmed bug/failure, 2 usage/config, 3 auth/key).'
+
+runs:
+  using: 'node24'
+  main: 'dist/main.js'
+  post: 'dist/post.js'
+  post-if: 'always()'
