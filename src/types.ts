@@ -125,7 +125,7 @@ export const STATE_TEMP_DIR = 'talotrace_temp_dir';
 export const STATE_SESSION_ID = 'talotrace_session_id';
 
 export const DEFAULT_CHANNEL: ChannelName = 'prod';
-export const DEFAULT_CLI_VERSION = '1.1.38';
+export const DEFAULT_CLI_VERSION = '1.1.40';
 export const DEFAULT_EFFORT: EffortLevel = 'medium';
 export const DEFAULT_FAIL_ON: FailOnLevel = 'P1';
 export const DEFAULT_JUNIT_PATH = 'talotrace-junit.xml';
