@@ -12,6 +12,7 @@ import {
   type EffortLevel,
   type FailOnLevel,
   type HeaderEnvEntry,
+  SEVERITIES,
 } from './types.js';
 
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
@@ -34,13 +35,7 @@ const FORBIDDEN_HEADER_NAMES = new Set([
 
 const VALID_EFFORTS: ReadonlySet<string> = new Set<EffortLevel>(['low', 'medium', 'high']);
 const VALID_CHANNELS: ReadonlySet<string> = new Set<ChannelName>(['prod', 'stg', 'dev']);
-const VALID_FAIL_ON: ReadonlySet<string> = new Set<FailOnLevel>([
-  'critical',
-  'high',
-  'medium',
-  'low',
-  'none',
-]);
+const VALID_FAIL_ON: readonly FailOnLevel[] = [...SEVERITIES, 'none'];
 
 export class InputValidationError extends Error {
   readonly exitCode = EXIT_USAGE;
@@ -335,10 +330,11 @@ export function parseInputs(
     throw new InputValidationError(`Invalid effort "${effortRaw}": expected low, medium, or high.`);
   }
 
-  const failOnRaw = (core.getInput('fail-on').trim() || DEFAULT_FAIL_ON).toLowerCase();
-  if (!VALID_FAIL_ON.has(failOnRaw)) {
+  const failOnRaw = core.getInput('fail-on').trim() || DEFAULT_FAIL_ON;
+  const failOn = VALID_FAIL_ON.find((level) => level.toLowerCase() === failOnRaw.toLowerCase());
+  if (failOn === undefined) {
     throw new InputValidationError(
-      `Invalid fail-on "${failOnRaw}": expected critical, high, medium, low, or none.`,
+      `Invalid fail-on "${failOnRaw}": expected ${VALID_FAIL_ON.join(', ')}. P0 is the most severe.`,
     );
   }
 
@@ -381,7 +377,7 @@ export function parseInputs(
     headerEnvs,
     envFile,
     effort: effortRaw as EffortLevel,
-    failOn: failOnRaw as FailOnLevel,
+    failOn,
     timeout,
     comment,
     junitPath,

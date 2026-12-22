@@ -1,6 +1,11 @@
 export type EffortLevel = 'low' | 'medium' | 'high';
 
-export type FailOnLevel = 'critical' | 'high' | 'medium' | 'low' | 'none';
+/** TaloTrace bug severities, worst first. */
+export const SEVERITIES = ['P0', 'P1', 'P2', 'P3', 'P4'] as const;
+
+export type Severity = (typeof SEVERITIES)[number];
+
+export type FailOnLevel = Severity | 'none';
 
 export type ChannelName = 'prod' | 'stg' | 'dev';
 
@@ -122,5 +127,5 @@ export const STATE_SESSION_ID = 'talotrace_session_id';
 export const DEFAULT_CHANNEL: ChannelName = 'prod';
 export const DEFAULT_CLI_VERSION = '1.1.38';
 export const DEFAULT_EFFORT: EffortLevel = 'medium';
-export const DEFAULT_FAIL_ON: FailOnLevel = 'high';
+export const DEFAULT_FAIL_ON: FailOnLevel = 'P1';
 export const DEFAULT_JUNIT_PATH = 'talotrace-junit.xml';

@@ -36,7 +36,7 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     const poisonedBug: FindingItem = {
       id: 'fnd_evil',
       name: 'Bug <!-- x -->\u202E</td></tr></table> ```` @claude @org/team <img src=x onerror=1>',
-      severity: 'high',
+      severity: 'P1',
       category: 'security',
       repro: '::stop-commands::x\nToken ghp_1234567890abcdef sk-proj-987654321 AKIAIOSFODNN7EXAMPLE ttk_secret999',
     };
@@ -72,7 +72,7 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
   });
 
   it('uses the matching channel launcher package in the coding-agent inspect hint', () => {
-    const bug: FindingItem = { id: 'fnd_1', name: 'Broken button', severity: 'high', category: 'functional' };
+    const bug: FindingItem = { id: 'fnd_1', name: 'Broken button', severity: 'P1', category: 'functional' };
     const devBody = renderReportMarkdown(makeRun([bug]), 'https://preview.example.com', [], true, 'dev');
     expect(devBody).toContain('npx -y @talotrace/connect-dev report ses_01J0000000000000000000000A --bug fnd_1');
 
@@ -84,7 +84,7 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     const bugs: FindingItem[] = Array.from({ length: 500 }, (_, i) => ({
       id: `fnd_${i}`,
       name: `Synthetic regression bug #${i} on checkout screen ${'x'.repeat(180)}`,
-      severity: i % 2 === 0 ? 'high' : 'critical',
+      severity: i % 2 === 0 ? 'P1' : 'P0',
       category: 'functional',
       repro: `Step 1 click pay, step 2 observe crash ${'y'.repeat(300)}`,
     }));

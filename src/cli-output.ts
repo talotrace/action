@@ -9,23 +9,21 @@ import {
   type EvaluatedRun,
   type FailOnLevel,
   type FindingItem,
+  SEVERITIES,
+  type Severity,
   type VerdictStatus,
 } from './types.js';
 
-const SEVERITY_RANK: Readonly<Record<string, number>> = {
-  critical: 4,
-  high: 3,
-  medium: 2,
-  low: 1,
-};
+/** Session statuses that ended before a verdict: no severity threshold excuses them. */
+const NO_VERDICT_STATUSES: ReadonlySet<string> = new Set(['failed', 'failed_start']);
 
-const FAIL_ON_RANK: Readonly<Record<FailOnLevel, number>> = {
-  critical: 4,
-  high: 3,
-  medium: 2,
-  low: 1,
-  none: Number.POSITIVE_INFINITY,
-};
+function isSeverity(value: string): value is Severity {
+  return (SEVERITIES as readonly string[]).includes(value);
+}
+
+function blocks(severity: Severity, failOn: FailOnLevel): boolean {
+  return failOn !== 'none' && SEVERITIES.indexOf(severity) <= SEVERITIES.indexOf(failOn);
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -57,7 +55,7 @@ function parseFindings(value: unknown): readonly FindingItem[] {
     }
     const id = asString(rec.finding_id) || asString(rec.id);
     const name = asString(rec.name) || asString(rec.title) || 'Unnamed issue';
-    const severity = asString(rec.severity) || 'medium';
+    const severity = asString(rec.severity);
     const category = asString(rec.category) || 'general';
     const repro = asString(rec.repro) || asString(rec.reproduction_steps) || asString(rec.summary);
     const route = asString(rec.route) || asString(rec.url);
@@ -282,12 +280,21 @@ export function evaluateOutcome(
     };
   }
   if (rawExitCode === EXIT_BUG) {
-    if (outcome.bugs.length > 0) {
-      const threshold = FAIL_ON_RANK[failOn];
-      const blockingBugs = outcome.bugs.filter((bug) => {
-        const rank = SEVERITY_RANK[bug.severity.toLowerCase()] ?? SEVERITY_RANK.high ?? 3;
-        return rank >= threshold;
-      });
+    if (outcome.bugs.length > 0 && !NO_VERDICT_STATUSES.has(outcome.status)) {
+      const blockingBugs: FindingItem[] = [];
+      for (const bug of outcome.bugs) {
+        if (!isSeverity(bug.severity)) {
+          return {
+            outcome,
+            verdict: 'error',
+            exitCode: EXIT_BUG,
+            summaryReason: `Bug ${bug.id || bug.name} has severity "${bug.severity}", which this version of the action does not know. Update talotrace/action.`,
+          };
+        }
+        if (blocks(bug.severity, failOn)) {
+          blockingBugs.push(bug);
+        }
+      }
       if (blockingBugs.length === 0) {
         return {
           outcome,

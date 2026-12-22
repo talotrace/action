@@ -32,9 +32,9 @@ inputs:
     required: false
     default: 'medium'
   fail-on:
-    description: 'Minimum confirmed bug severity that fails the job: critical, high, medium, low, or none.'
+    description: 'Minimum confirmed bug severity that fails the job: P0 (most severe), P1, P2, P3, P4, or none.'
     required: false
-    default: 'high'
+    default: 'P1'
   timeout:
     description: 'Maximum duration to wait for the session (for example "15m", "30m", "1h").'
     required: false

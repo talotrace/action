@@ -47,7 +47,7 @@ jobs:
           target-url: ${{ github.event.deployment_status.environment_url }}
           header-env: x-vercel-protection-bypass=VERCEL_BYPASS
           effort: medium
-          fail-on: high
+          fail-on: P1
           timeout: 20m
 ```
 
@@ -85,7 +85,7 @@ jobs:
           ports: '8080'
           brief-file: .talotrace/pr-brief.md
           effort: medium
-          fail-on: high
+          fail-on: P1
           junit: reports/talotrace-junit.xml
 ```
 
@@ -120,7 +120,7 @@ jobs:
           brief: |
             Verify sign-in, workspace switching, and checkout confirmation end to end.
           effort: medium
-          fail-on: high
+          fail-on: P1
           comment: 'false'
           timeout: 15m
 ```
@@ -139,7 +139,7 @@ jobs:
 | `header-env` | No | — | Newline- or comma-separated `Header-Name=ENV_VAR` entries masked and sealed client-side. |
 | `env-file` | No | — | Path to an env file whose secret values are masked and passed to the CLI via `--secrets-file` for client-side sealing. |
 | `effort` | No | `medium` | Session effort: `low`, `medium`, or `high`. |
-| `fail-on` | No | `high` | Minimum confirmed bug severity that fails the job: `critical`, `high`, `medium`, `low`, or `none`. |
+| `fail-on` | No | `P1` | Least severe confirmed bug that fails the job: `P0` (most severe), `P1`, `P2`, `P3`, `P4`, or `none`. |
 | `timeout` | No | — | Max wait duration (e.g. `15m`, `1h`). |
 | `comment` | No | `true` | Post/update a single sticky PR comment (`true` or `false`). |
 | `junit` | No | `talotrace-junit.xml` | Destination path for JUnit XML output. |

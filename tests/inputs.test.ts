@@ -53,7 +53,7 @@ describe('inputs parsing and masking', () => {
       { headerName: 'X-Custom-Token', envVar: 'CUSTOM_TOK' },
     ]);
     expect(parsed.effort).toBe('medium');
-    expect(parsed.failOn).toBe('high');
+    expect(parsed.failOn).toBe('P1');
     expect(parsed.comment).toBe(true);
     expect(parsed.channel).toBe('prod');
     expect(parsed.junitPath).toBe('talotrace-junit.xml');
