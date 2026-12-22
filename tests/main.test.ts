@@ -225,7 +225,7 @@ describe('main action orchestration (AC-13)', () => {
       'api-key': 'ttk_live_validkey123',
       'target-url': 'https://pr-77.preview.example.com',
       'github-token': 'ghs_write_token',
-      'fail-on': 'high',
+      'fail-on': 'P1',
     });
 
     const bugRun: EvaluatedRun = {
@@ -243,7 +243,7 @@ describe('main action orchestration (AC-13)', () => {
           {
             id: 'fnd_checkout',
             name: 'Checkout button unresponsive',
-            severity: 'high',
+            severity: 'P1',
             category: 'functional',
             repro: 'Click Checkout on /cart',
           },

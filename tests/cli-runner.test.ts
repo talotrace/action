@@ -42,7 +42,7 @@ const baseInputs: ActionInputs = {
   headerEnvs: [{ headerName: 'x-vercel-protection-bypass', envVar: 'VERCEL_BYPASS' }],
   envFile: '.env.ci',
   effort: 'high',
-  failOn: 'high',
+  failOn: 'P1',
   timeout: '15m',
   comment: true,
   junitPath: 'reports/junit.xml',
@@ -52,6 +52,11 @@ const baseInputs: ActionInputs = {
   apiUrl: 'https://stg.api.talotrace.ai',
   githubToken: 'ghs_should_not_enter_cli',
 };
+
+function outcomeWithBug(severity: string, status = 'findings') {
+  const bugs = [{ finding_id: 'fnd_1', name: 'Broken', severity, category: 'functional' }];
+  return parseCliStdout(JSON.stringify({ ok: false, data: { status, passed: false, bugs } }), 1);
+}
 
 describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess execution', () => {
   it('builds safe argv array with pinned npx package, --secrets-file, no shell string, and strips GITHUB_TOKEN / GITHUB_STEP_SUMMARY', () => {
@@ -134,7 +139,7 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
             {
               finding_id: 'fnd_1',
               name: 'Coupon not applied',
-              severity: 'medium',
+              severity: 'P2',
               category: 'functional',
             },
           ],
@@ -150,11 +155,11 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
     const parsed = parseCliStdout(stdout, 1);
     expect(parsed.sessionId).toBe('ses_01J0000000000000000000000A');
     expect(parsed.bugs).toHaveLength(1);
-    expect(parsed.bugs[0]?.severity).toBe('medium');
+    expect(parsed.bugs[0]?.severity).toBe('P2');
 
-    // Medium bug with fail-on=high downgrades to pass (exit 0); with fail-on=medium fails (exit 1).
-    expect(evaluateOutcome(parsed, 1, 'high').exitCode).toBe(EXIT_PASS);
-    expect(evaluateOutcome(parsed, 1, 'medium').exitCode).toBe(EXIT_BUG);
+    // P2 bug with fail-on=P1 passes (exit 0); with fail-on=P2 fails (exit 1).
+    expect(evaluateOutcome(parsed, 1, 'P1').exitCode).toBe(EXIT_PASS);
+    expect(evaluateOutcome(parsed, 1, 'P2').exitCode).toBe(EXIT_BUG);
     expect(evaluateOutcome(parsed, 1, 'none').exitCode).toBe(EXIT_PASS);
   });
 
@@ -181,7 +186,7 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
     const parsedSkip = parseCliStdout(prettyNothingToTest, 0);
     expect(parsedSkip.nothingToTest).toBe(true);
     expect(parsedSkip.bugs).toEqual([]);
-    const evalSkip = evaluateOutcome(parsedSkip, 0, 'high');
+    const evalSkip = evaluateOutcome(parsedSkip, 0, 'P1');
     expect(evalSkip.verdict).toBe('skipped');
     expect(evalSkip.exitCode).toBe(EXIT_PASS);
 
@@ -192,14 +197,35 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
         session_id: 'ses_01FINDINGS0000000000000001',
         verdict: 'failed',
         findings: [
-          { finding_id: 'fnd_bug1', kind: 'bug', name: 'Crash on save', severity: 'critical', category: 'functional' },
-          { finding_id: 'fnd_flag1', kind: 'flag', name: 'Minor copy note', severity: 'low', category: 'content' },
+          { finding_id: 'fnd_bug1', kind: 'bug', name: 'Crash on save', severity: 'P0', category: 'functional' },
+          { finding_id: 'fnd_flag1', kind: 'flag', name: 'Minor copy note', severity: 'P3', category: 'content' },
         ],
       },
     });
     const parsedFindings = parseCliStdout(withFindings, 1);
     expect(parsedFindings.bugs).toHaveLength(1);
     expect(parsedFindings.bugs[0]?.id).toBe('fnd_bug1');
+  });
+
+  it.each([
+    ['P0', 'P1', EXIT_BUG],
+    ['P1', 'P1', EXIT_BUG],
+    ['P2', 'P1', EXIT_PASS],
+    ['P4', 'P4', EXIT_BUG],
+    ['P0', 'none', EXIT_PASS],
+  ] as const)('a %s bug under fail-on=%s exits %i', (severity, failOn, exitCode) => {
+    expect(evaluateOutcome(outcomeWithBug(severity), 1, failOn).exitCode).toBe(exitCode);
+  });
+
+  it.each(['high', 'P9', ''])('fails on a severity it does not know: "%s"', (severity) => {
+    const evaluated = evaluateOutcome(outcomeWithBug(severity), 1, 'none');
+    expect(evaluated.verdict).toBe('error');
+    expect(evaluated.exitCode).toBe(EXIT_BUG);
+    expect(evaluated.summaryReason).toContain('Update talotrace/action');
+  });
+
+  it('never excuses a session that failed before a verdict', () => {
+    expect(evaluateOutcome(outcomeWithBug('P4', 'failed'), 1, 'P1').exitCode).toBe(EXIT_BUG);
   });
 
   it('maps auth (10 / 3) to exit 3 and usage (2) to exit 2', () => {
@@ -209,11 +235,11 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
       problem: { code: 'LOGIN_REQUIRED', detail: 'invalid api key' },
     });
     const parsedAuth = parseCliStdout(problemJson, 10);
-    const evalAuth = evaluateOutcome(parsedAuth, 10, 'high');
+    const evalAuth = evaluateOutcome(parsedAuth, 10, 'P1');
     expect(evalAuth.exitCode).toBe(EXIT_AUTH);
     expect(evalAuth.verdict).toBe('error');
 
-    const evalUsage = evaluateOutcome(parseCliStdout('', 2), 2, 'high');
+    const evalUsage = evaluateOutcome(parseCliStdout('', 2), 2, 'P1');
     expect(evalUsage.exitCode).toBe(EXIT_USAGE);
   });
 

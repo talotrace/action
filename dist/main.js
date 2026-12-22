@@ -19720,6 +19720,7 @@ import os5 from "node:os";
 import path from "node:path";
 
 // src/types.ts
+var SEVERITIES = ["P0", "P1", "P2", "P3", "P4"];
 var CHANNEL_PACKAGES = {
   prod: "@talotrace/connect",
   stg: "@talotrace/connect-stg",
@@ -19734,25 +19735,19 @@ var STATE_CHILD_PGID = "talotrace_child_pgid";
 var STATE_TEMP_DIR = "talotrace_temp_dir";
 var STATE_SESSION_ID = "talotrace_session_id";
 var DEFAULT_CHANNEL = "prod";
-var DEFAULT_CLI_VERSION = "1.1.38";
+var DEFAULT_CLI_VERSION = "1.1.40";
 var DEFAULT_EFFORT = "medium";
-var DEFAULT_FAIL_ON = "high";
+var DEFAULT_FAIL_ON = "P1";
 var DEFAULT_JUNIT_PATH = "talotrace-junit.xml";
 
 // src/cli-output.ts
-var SEVERITY_RANK = {
-  critical: 4,
-  high: 3,
-  medium: 2,
-  low: 1
-};
-var FAIL_ON_RANK = {
-  critical: 4,
-  high: 3,
-  medium: 2,
-  low: 1,
-  none: Number.POSITIVE_INFINITY
-};
+var NO_VERDICT_STATUSES = /* @__PURE__ */ new Set(["failed", "failed_start"]);
+function isSeverity(value) {
+  return SEVERITIES.includes(value);
+}
+function blocks(severity, failOn) {
+  return failOn !== "none" && SEVERITIES.indexOf(severity) <= SEVERITIES.indexOf(failOn);
+}
 function asRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
@@ -19777,7 +19772,7 @@ function parseFindings(value) {
     }
     const id = asString(rec.finding_id) || asString(rec.id);
     const name = asString(rec.name) || asString(rec.title) || "Unnamed issue";
-    const severity = asString(rec.severity) || "medium";
+    const severity = asString(rec.severity);
     const category = asString(rec.category) || "general";
     const repro = asString(rec.repro) || asString(rec.reproduction_steps) || asString(rec.summary);
     const route = asString(rec.route) || asString(rec.url);
@@ -19970,12 +19965,21 @@ function evaluateOutcome(outcome, rawExitCode, failOn) {
     };
   }
   if (rawExitCode === EXIT_BUG) {
-    if (outcome.bugs.length > 0) {
-      const threshold = FAIL_ON_RANK[failOn];
-      const blockingBugs = outcome.bugs.filter((bug) => {
-        const rank = SEVERITY_RANK[bug.severity.toLowerCase()] ?? SEVERITY_RANK.high ?? 3;
-        return rank >= threshold;
-      });
+    if (outcome.bugs.length > 0 && !NO_VERDICT_STATUSES.has(outcome.status)) {
+      const blockingBugs = [];
+      for (const bug of outcome.bugs) {
+        if (!isSeverity(bug.severity)) {
+          return {
+            outcome,
+            verdict: "error",
+            exitCode: EXIT_BUG,
+            summaryReason: `Bug ${bug.id || bug.name} has severity "${bug.severity}", which this version of the action does not know. Update talotrace/action.`
+          };
+        }
+        if (blocks(bug.severity, failOn)) {
+          blockingBugs.push(bug);
+        }
+      }
       if (blockingBugs.length === 0) {
         return {
           outcome,
@@ -20735,13 +20739,7 @@ var FORBIDDEN_HEADER_NAMES = /* @__PURE__ */ new Set([
 ]);
 var VALID_EFFORTS = /* @__PURE__ */ new Set(["low", "medium", "high"]);
 var VALID_CHANNELS = /* @__PURE__ */ new Set(["prod", "stg", "dev"]);
-var VALID_FAIL_ON = /* @__PURE__ */ new Set([
-  "critical",
-  "high",
-  "medium",
-  "low",
-  "none"
-]);
+var VALID_FAIL_ON = [...SEVERITIES, "none"];
 var InputValidationError = class extends Error {
   exitCode = EXIT_USAGE;
   constructor(message) {
@@ -20994,10 +20992,11 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
   if (!VALID_EFFORTS.has(effortRaw)) {
     throw new InputValidationError(`Invalid effort "${effortRaw}": expected low, medium, or high.`);
   }
-  const failOnRaw = (core.getInput("fail-on").trim() || DEFAULT_FAIL_ON).toLowerCase();
-  if (!VALID_FAIL_ON.has(failOnRaw)) {
+  const failOnRaw = core.getInput("fail-on").trim() || DEFAULT_FAIL_ON;
+  const failOn = VALID_FAIL_ON.find((level) => level.toLowerCase() === failOnRaw.toLowerCase());
+  if (failOn === void 0) {
     throw new InputValidationError(
-      `Invalid fail-on "${failOnRaw}": expected critical, high, medium, low, or none.`
+      `Invalid fail-on "${failOnRaw}": expected ${VALID_FAIL_ON.join(", ")}. P0 is the most severe.`
     );
   }
   const timeout = parsePositiveDuration(core.getInput("timeout").trim());
@@ -21033,7 +21032,7 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
     headerEnvs,
     envFile,
     effort: effortRaw,
-    failOn: failOnRaw,
+    failOn,
     timeout,
     comment,
     junitPath,
