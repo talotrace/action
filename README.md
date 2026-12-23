@@ -8,7 +8,7 @@ Official `node24` GitHub Action for **TaloTrace V1 (Brief-Only)** — run brief-
 - **Protected Deploy Previews (UC-1):** Pass `header-env: Header-Name=ENV_VAR` to mask and seal bypass secrets (such as Vercel Deployment Protection) client-side before upload.
 - **Local CI Stacks (UC-2):** Point `target-url` at `http://localhost:<port>` with optional extra `ports` for an isolated per-job Connect auto-tunnel that tears down cleanly in `post:`.
 - **Fork-PR safe:** Automatically skips with exit `0` + notice when `api-key` is absent on a fork PR (and fails with exit `3` when missing on a same-repo PR or push).
-- **Sanitized sticky PR report + Job Summary:** Upserts a single marker-tracked comment (`<!-- talotrace:pr-report:v1 -->`) with `skip_unchanged`, a "Copy for your coding agent" block, secret redaction, and automatic `$GITHUB_STEP_SUMMARY` output (downgrading `403` comment failures to a warning).
+- **Sanitized sticky PR report + Job Summary:** Upserts a keyed marker-tracked comment (`<!-- talotrace:pr-report:v1:<key> -->`) per job, matrix leg, or step with `skip_unchanged`, a "Copy for your coding agent" block, secret redaction, and automatic `$GITHUB_STEP_SUMMARY` output (downgrading `403` comment failures to a warning).
 
 ---
 
@@ -141,10 +141,11 @@ jobs:
 | `effort` | No | `medium` | Session effort: `low`, `medium`, or `high`. |
 | `fail-on` | No | `P1` | Least severe confirmed bug that fails the job: `P0` (most severe), `P1`, `P2`, `P3`, `P4`, or `none`. Needs v1.1.0 or later; v1.0.0 takes `critical`, `high`, `medium`, `low` or `none`. |
 | `timeout` | No | — | Max wait duration (e.g. `15m`, `1h`). |
-| `comment` | No | `true` | Post/update a single sticky PR comment (`true` or `false`). |
+| `comment` | No | `true` | Post/update a sticky PR comment (`true` or `false`). |
+| `comment-key` | No | *(job + matrix leg)* | Unique key separating sticky PR comments across multiple jobs, matrix legs, or steps on one PR. Pass a semantic label (e.g. `${{ matrix.name }}`) if your matrix legs can be reordered. |
 | `junit` | No | `talotrace-junit.xml` | Destination path for JUnit XML output. |
 | `channel` | No | `prod` | TaloTrace CLI channel: `prod` (`@talotrace/connect`), `stg` (`@talotrace/connect-stg`), or `dev` (`@talotrace/connect-dev`). |
-| `cli-version` | No | `1.1.40` | Pinned `@talotrace/connect` npm version (exact semver, never `latest`). |
+| `cli-version` | No | `1.1.41` | Pinned `@talotrace/connect` npm version (exact semver, never `latest`). |
 | `cli-bin` | No | — | Optional local binary path override for testing. |
 | `api-url` | No | — | Optional TaloTrace API origin override (`TALOTRACE_API_URL` / `TALOTRACE_URL`). |
 | `github-token` | No | `${{ github.token }}` | GitHub token for `deployment_status` PR lookup and PR comments. |

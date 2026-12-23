@@ -315,6 +315,14 @@ export function evaluateOutcome(
           `${blockingBugs.length} confirmed bug(s) at or above fail-on=${failOn}.`,
       };
     }
+    if (!outcome.sessionId && outcome.status === 'error') {
+      return {
+        outcome,
+        verdict: 'error',
+        exitCode: EXIT_BUG,
+        summaryReason: outcome.reason || 'TaloTrace CLI failed before starting a session.',
+      };
+    }
     return {
       outcome,
       verdict: 'failed',

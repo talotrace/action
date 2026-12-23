@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { COMMENT_MARKER } from '../src/comment.js';
+import { buildCommentMarker } from '../src/comment.js';
 import { run } from '../src/main.js';
 import { EXIT_AUTH, EXIT_BUG, EXIT_PASS, type EvaluatedRun, type FetchLike } from '../src/types.js';
 import { createFakeCore } from './helpers.js';
@@ -272,7 +272,7 @@ describe('main action orchestration (AC-13)', () => {
 
     expect(code).toBe(EXIT_BUG);
     expect(postedBodies).toHaveLength(1);
-    expect(postedBodies[0]).toContain(COMMENT_MARKER);
+    expect(postedBodies[0]).toContain(buildCommentMarker('default'));
     expect(postedBodies[0]).toContain('Checkout button unresponsive');
     expect(postedBodies[0]).toContain('Copy for your coding agent');
     expect(fs.readFileSync(summaryPath, 'utf8')).toContain('Checkout button unresponsive');
@@ -387,5 +387,179 @@ describe('main action orchestration (AC-13)', () => {
     expect(storedComments).toHaveLength(1);
     expect(postCount).toBe(1);
     expect(patchCount).toBe(0);
+  });
+
+  it('keeps separate sticky PR comments for two named jobs (Run B) and two matrix legs (Run A)', async () => {
+    const dir = makeTempDir();
+    const eventPath = path.join(dir, 'event.json');
+    const summaryPath = path.join(dir, 'summary.md');
+    fs.writeFileSync(
+      eventPath,
+      JSON.stringify({
+        pull_request: {
+          number: 91,
+          head: { repo: { id: 100, full_name: 'acme/repo' } },
+          base: { repo: { id: 100, full_name: 'acme/repo' } },
+        },
+      }),
+      'utf8',
+    );
+
+    const storedComments: Array<{
+      id: number;
+      body: string;
+      html_url: string;
+      user: { login: string; type: string };
+    }> = [];
+
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (method === 'GET' && url.includes('/issues/91/comments')) {
+        return new Response(JSON.stringify(storedComments), { status: 200 });
+      }
+      if (method === 'POST' && url.includes('/issues/91/comments')) {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { body: string };
+        const id = 1000 + storedComments.length;
+        const created = {
+          id,
+          body: parsed.body,
+          html_url: `https://github.com/acme/repo/pull/91#issuecomment-${id}`,
+          user: { login: 'github-actions[bot]', type: 'Bot' },
+        };
+        storedComments.push(created);
+        return new Response(JSON.stringify(created), { status: 201 });
+      }
+      if (method === 'PATCH' && url.includes('/issues/comments/')) {
+        const id = Number(url.split('/').pop());
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { body: string };
+        const existing = storedComments.find((c) => c.id === id);
+        if (existing) {
+          existing.body = parsed.body;
+          return new Response(JSON.stringify(existing), { status: 200 });
+        }
+      }
+      return new Response('unexpected', { status: 500 });
+    };
+
+    const redRun: EvaluatedRun = {
+      verdict: 'failed',
+      exitCode: EXIT_BUG,
+      summaryReason: '2 bugs confirmed in this change',
+      outcome: {
+        sessionId: 'ses_QK027Z96EGEW752VM7CHY2X0QP',
+        status: 'findings',
+        passed: false,
+        exitCode: 1,
+        reason: '2 bugs confirmed in this change',
+        nothingToTest: false,
+        bugs: [{ id: 'fnd_p2', name: 'Checkout total wrong', severity: 'P2', category: 'functional' }],
+        flags: [],
+        earlierBugs: [],
+        notCovered: [],
+        webUrl: 'https://app.talotrace.ai/s/ses_QK027Z96EGEW752VM7CHY2X0QP',
+        reportDirectory: '',
+        junitPath: 'talotrace-junit.xml',
+        commentUrl: '',
+      },
+    };
+
+    const greenRun: EvaluatedRun = {
+      verdict: 'passed',
+      exitCode: EXIT_PASS,
+      summaryReason: '9 bug(s) reported, none at or above fail-on=P0.',
+      outcome: {
+        sessionId: 'ses_0QE9Z4N8ZJQMC7WERYZRTXN9P4',
+        status: 'findings',
+        passed: true,
+        exitCode: 0,
+        reason: '9 bug(s) reported, none at or above fail-on=P0.',
+        nothingToTest: false,
+        bugs: [],
+        flags: [],
+        earlierBugs: [],
+        notCovered: [],
+        webUrl: 'https://app.talotrace.ai/s/ses_0QE9Z4N8ZJQMC7WERYZRTXN9P4',
+        reportDirectory: '',
+        junitPath: 'talotrace-junit.xml',
+        commentUrl: '',
+      },
+    };
+
+    const baseEnv = {
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_REPOSITORY: 'acme/repo',
+      GITHUB_EVENT_PATH: eventPath,
+      GITHUB_STEP_SUMMARY: summaryPath,
+    };
+
+    // Run B: two separately named jobs (qa-p4 fails red, then qa-p0 passes green) — neither overwrites the other.
+    const recP4 = createFakeCore({
+      'api-key': 'ttk_live_validkey123',
+      'target-url': 'http://localhost:3000',
+      'github-token': 'ghs_write_token',
+      'fail-on': 'P4',
+    });
+    const recP0 = createFakeCore({
+      'api-key': 'ttk_live_validkey123',
+      'target-url': 'http://localhost:3000',
+      'github-token': 'ghs_write_token',
+      'fail-on': 'P0',
+    });
+
+    expect(
+      await run({
+        core: recP4.core,
+        env: { ...baseEnv, GITHUB_JOB: 'qa-p4' },
+        fetchFn,
+        runCliFn: async () => redRun,
+      }),
+    ).toBe(EXIT_BUG);
+    expect(
+      await run({
+        core: recP0.core,
+        env: { ...baseEnv, GITHUB_JOB: 'qa-p0' },
+        fetchFn,
+        runCliFn: async () => greenRun,
+      }),
+    ).toBe(EXIT_PASS);
+
+    expect(storedComments).toHaveLength(2);
+    expect(storedComments[0]?.body).toContain(buildCommentMarker('qa-p4'));
+    expect(storedComments[0]?.body).toContain('### TaloTrace: Failed (qa-p4)');
+    expect(storedComments[0]?.body).toContain('Checkout total wrong');
+    expect(storedComments[1]?.body).toContain(buildCommentMarker('qa-p0'));
+    expect(storedComments[1]?.body).toContain('### TaloTrace: Passed (qa-p0)');
+
+    // Run A: two matrix legs on job "qa" (comment-key evaluated by action.yml to "qa-0" / "qa-1").
+    // Re-running leg 1 updates only leg 1's comment and preserves leg 0's P2 bug.
+    const recLeg0 = createFakeCore({
+      'api-key': 'ttk_live_validkey123',
+      'target-url': 'http://localhost:3000',
+      'github-token': 'ghs_write_token',
+      'comment-key': 'qa-0',
+    });
+    const recLeg1First = createFakeCore({
+      'api-key': 'ttk_live_validkey123',
+      'target-url': 'http://localhost:3000',
+      'github-token': 'ghs_write_token',
+      'comment-key': 'qa-1',
+    });
+    const recLeg1Rerun = createFakeCore({
+      'api-key': 'ttk_live_validkey123',
+      'target-url': 'http://localhost:3000',
+      'github-token': 'ghs_write_token',
+      'comment-key': 'qa-1',
+    });
+
+    await run({ core: recLeg0.core, env: { ...baseEnv, GITHUB_JOB: 'qa' }, fetchFn, runCliFn: async () => redRun });
+    await run({ core: recLeg1First.core, env: { ...baseEnv, GITHUB_JOB: 'qa' }, fetchFn, runCliFn: async () => redRun });
+    await run({ core: recLeg1Rerun.core, env: { ...baseEnv, GITHUB_JOB: 'qa' }, fetchFn, runCliFn: async () => greenRun });
+
+    expect(storedComments).toHaveLength(4);
+    const leg0Comment = storedComments.find((c) => c.body.includes(buildCommentMarker('qa-0')));
+    const leg1Comment = storedComments.find((c) => c.body.includes(buildCommentMarker('qa-1')));
+    expect(leg0Comment?.body).toContain('Checkout total wrong');
+    expect(leg1Comment?.body).toContain('### TaloTrace: Passed (qa-1)');
   });
 });

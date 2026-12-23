@@ -4089,11 +4089,11 @@ var require_util2 = __commonJS({
     var { isUint8Array } = __require("node:util/types");
     var { webidl } = require_webidl();
     var supportedHashes = [];
-    var crypto3;
+    var crypto4;
     try {
-      crypto3 = __require("node:crypto");
+      crypto4 = __require("node:crypto");
       const possibleRelevantHashes = ["sha256", "sha384", "sha512"];
-      supportedHashes = crypto3.getHashes().filter((hash) => possibleRelevantHashes.includes(hash));
+      supportedHashes = crypto4.getHashes().filter((hash) => possibleRelevantHashes.includes(hash));
     } catch {
     }
     function responseURL(response) {
@@ -4366,7 +4366,7 @@ var require_util2 = __commonJS({
       }
     }
     function bytesMatch(bytes, metadataList) {
-      if (crypto3 === void 0) {
+      if (crypto4 === void 0) {
         return true;
       }
       const parsedMetadata = parseMetadata(metadataList);
@@ -4381,7 +4381,7 @@ var require_util2 = __commonJS({
       for (const item of metadata) {
         const algorithm = item.algo;
         const expectedValue = item.hash;
-        let actualValue = crypto3.createHash(algorithm).update(bytes).digest("base64");
+        let actualValue = crypto4.createHash(algorithm).update(bytes).digest("base64");
         if (actualValue[actualValue.length - 1] === "=") {
           if (actualValue[actualValue.length - 2] === "=") {
             actualValue = actualValue.slice(0, -2);
@@ -5445,8 +5445,8 @@ var require_body = __commonJS({
     var { multipartFormDataParser } = require_formdata_parser();
     var random;
     try {
-      const crypto3 = __require("node:crypto");
-      random = (max) => crypto3.randomInt(0, max);
+      const crypto4 = __require("node:crypto");
+      random = (max) => crypto4.randomInt(0, max);
     } catch {
       random = (max) => Math.floor(Math.random(max));
     }
@@ -17130,13 +17130,13 @@ var require_frame = __commonJS({
     "use strict";
     var { maxUnsigned16Bit } = require_constants5();
     var BUFFER_SIZE = 16386;
-    var crypto3;
+    var crypto4;
     var buffer = null;
     var bufIdx = BUFFER_SIZE;
     try {
-      crypto3 = __require("node:crypto");
+      crypto4 = __require("node:crypto");
     } catch {
-      crypto3 = {
+      crypto4 = {
         // not full compatibility, but minimum.
         randomFillSync: function randomFillSync(buffer2, _offset, _size) {
           for (let i = 0; i < buffer2.length; ++i) {
@@ -17149,7 +17149,7 @@ var require_frame = __commonJS({
     function generateMask() {
       if (bufIdx === BUFFER_SIZE) {
         bufIdx = 0;
-        crypto3.randomFillSync(buffer ??= Buffer.allocUnsafe(BUFFER_SIZE), 0, BUFFER_SIZE);
+        crypto4.randomFillSync(buffer ??= Buffer.allocUnsafe(BUFFER_SIZE), 0, BUFFER_SIZE);
       }
       return [buffer[bufIdx++], buffer[bufIdx++], buffer[bufIdx++], buffer[bufIdx++]];
     }
@@ -17221,9 +17221,9 @@ var require_connection = __commonJS({
     var { Headers: Headers2, getHeadersList } = require_headers();
     var { getDecodeSplit } = require_util2();
     var { WebsocketFrameSend } = require_frame();
-    var crypto3;
+    var crypto4;
     try {
-      crypto3 = __require("node:crypto");
+      crypto4 = __require("node:crypto");
     } catch {
     }
     function establishWebSocketConnection(url, protocols, client, ws, onEstablish, options) {
@@ -17243,7 +17243,7 @@ var require_connection = __commonJS({
         const headersList = getHeadersList(new Headers2(options.headers));
         request.headersList = headersList;
       }
-      const keyValue = crypto3.randomBytes(16).toString("base64");
+      const keyValue = crypto4.randomBytes(16).toString("base64");
       request.headersList.append("sec-websocket-key", keyValue);
       request.headersList.append("sec-websocket-version", "13");
       for (const protocol of protocols) {
@@ -17275,7 +17275,7 @@ var require_connection = __commonJS({
             return;
           }
           const secWSAccept = response.headersList.get("Sec-WebSocket-Accept");
-          const digest = crypto3.createHash("sha1").update(keyValue + uid).digest("base64");
+          const digest = crypto4.createHash("sha1").update(keyValue + uid).digest("base64");
           if (secWSAccept !== digest) {
             failWebsocketConnection(ws, "Incorrect hash received in Sec-WebSocket-Accept header.");
             return;
@@ -19715,6 +19715,7 @@ function getState(name) {
 
 // src/cli-runner.ts
 import { spawn } from "node:child_process";
+import crypto2 from "node:crypto";
 import fs3 from "node:fs";
 import os5 from "node:os";
 import path from "node:path";
@@ -19735,7 +19736,7 @@ var STATE_CHILD_PGID = "talotrace_child_pgid";
 var STATE_TEMP_DIR = "talotrace_temp_dir";
 var STATE_SESSION_ID = "talotrace_session_id";
 var DEFAULT_CHANNEL = "prod";
-var DEFAULT_CLI_VERSION = "1.1.40";
+var DEFAULT_CLI_VERSION = "1.1.41";
 var DEFAULT_EFFORT = "medium";
 var DEFAULT_FAIL_ON = "P1";
 var DEFAULT_JUNIT_PATH = "talotrace-junit.xml";
@@ -19995,6 +19996,14 @@ function evaluateOutcome(outcome, rawExitCode, failOn) {
         summaryReason: outcome.reason || `${blockingBugs.length} confirmed bug(s) at or above fail-on=${failOn}.`
       };
     }
+    if (!outcome.sessionId && outcome.status === "error") {
+      return {
+        outcome,
+        verdict: "error",
+        exitCode: EXIT_BUG,
+        summaryReason: outcome.reason || "TaloTrace CLI failed before starting a session."
+      };
+    }
     return {
       outcome,
       verdict: "failed",
@@ -20165,6 +20174,29 @@ ${openFence}` : "") + (needsDetailsClose ? detailsClose : "") + TRUNCATION_NOTIC
 
 // src/cli-runner.ts
 var MAX_STDOUT_BYTES = 16 * 1024 * 1024;
+function deriveCiIdempotencyKey(inputs, parentEnv) {
+  const runId = (parentEnv.GITHUB_RUN_ID ?? "").trim();
+  if (!runId) {
+    return "";
+  }
+  const payload = JSON.stringify({
+    run_id: runId,
+    run_attempt: (parentEnv.GITHUB_RUN_ATTEMPT ?? "").trim(),
+    job: (parentEnv.GITHUB_JOB ?? "").trim(),
+    action: (parentEnv.GITHUB_ACTION ?? "").trim(),
+    comment_key: inputs.commentKey.trim(),
+    target_url: inputs.targetUrl,
+    ports: [...inputs.ports],
+    brief: inputs.brief,
+    brief_file: inputs.briefFile,
+    effort: inputs.effort,
+    fail_on: inputs.failOn,
+    headers: inputs.headerEnvs.map((entry) => entry.headerName.toLowerCase()).sort(),
+    env_file: inputs.envFile
+  });
+  const digest = crypto2.createHash("sha256").update(payload, "utf8").digest("hex").slice(0, 32);
+  return `ci-gh-${digest}`;
+}
 function buildCliSpec(inputs, parentEnv, tempDir) {
   const command = inputs.cliBin || (process.platform === "win32" ? "npx.cmd" : "npx");
   const pkg = CHANNEL_PACKAGES[inputs.channel];
@@ -20185,6 +20217,10 @@ function buildCliSpec(inputs, parentEnv, tempDir) {
     "--junit",
     inputs.junitPath
   ];
+  const idempotencyKey = deriveCiIdempotencyKey(inputs, parentEnv);
+  if (idempotencyKey) {
+    args.push("--key", idempotencyKey);
+  }
   if (inputs.brief) {
     args.push("--brief", inputs.brief);
   }
@@ -20316,16 +20352,37 @@ async function runCli(inputs, core, parentEnv, runtimeSecrets, cwd = process.cwd
 }
 
 // src/comment.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import fs4 from "node:fs";
-var COMMENT_MARKER = "<!-- talotrace:pr-report:v1 -->";
+var COMMENT_MARKER_PREFIX = "<!-- talotrace:pr-report:v1";
 var MAX_TABLE_ROWS = 50;
 var MAX_AGENT_BUGS = 25;
 var MAX_SECONDARY_ITEMS = 20;
 var MAX_COMMENT_PAGES = 10;
+var MAX_HEADING_LABEL_CHARS = 80;
 var TRUSTED_BOT_LOGINS = /* @__PURE__ */ new Set(["github-actions[bot]", "talotrace[bot]"]);
+function buildCommentMarker(commentKey = "default") {
+  const raw = commentKey.trim() || "default";
+  let slug = raw.replace(/[^A-Za-z0-9._/-]+/g, "-");
+  while (slug.includes("--")) {
+    slug = slug.replace(/--+/g, "-");
+  }
+  slug = slug.replace(/^-+|-+$/g, "") || "key";
+  if (slug === raw) {
+    return `${COMMENT_MARKER_PREFIX}:${slug} -->`;
+  }
+  return `${COMMENT_MARKER_PREFIX}:${slug}-${sha256(raw).slice(0, 8)} -->`;
+}
+function formatHeadingLabel(commentKey) {
+  const trimmed = commentKey.trim();
+  if (!trimmed || trimmed === "default") {
+    return "";
+  }
+  const clamped = trimmed.length > MAX_HEADING_LABEL_CHARS ? `${trimmed.slice(0, MAX_HEADING_LABEL_CHARS)}\u2026` : trimmed;
+  return sanitizeInline(clamped);
+}
 function sha256(input) {
-  return crypto2.createHash("sha256").update(input, "utf8").digest("hex");
+  return crypto3.createHash("sha256").update(input, "utf8").digest("hex");
 }
 function buildBugDeepLink(safeWebUrl, bugId) {
   if (!safeWebUrl || !bugId) {
@@ -20382,10 +20439,10 @@ function buildAgentBlockContent(run2, targetUrl, bugs, channel) {
   }
   return lines.join("\n");
 }
-function renderReportMarkdown(run2, targetUrl, runtimeSecrets = [], includeMarker = true, channel = DEFAULT_CHANNEL) {
+function renderReportMarkdown(run2, targetUrl, runtimeSecrets = [], includeMarker = true, channel = DEFAULT_CHANNEL, commentKey = "default") {
   const sections = [];
   if (includeMarker) {
-    sections.push(COMMENT_MARKER);
+    sections.push(buildCommentMarker(commentKey));
   }
   const headingByVerdict = {
     passed: "### TaloTrace: Passed",
@@ -20393,7 +20450,8 @@ function renderReportMarkdown(run2, targetUrl, runtimeSecrets = [], includeMarke
     skipped: "### TaloTrace: Skipped",
     error: "### TaloTrace: Error"
   };
-  sections.push(headingByVerdict[run2.verdict]);
+  const label = formatHeadingLabel(commentKey);
+  sections.push(label ? `${headingByVerdict[run2.verdict]} (${label})` : headingByVerdict[run2.verdict]);
   const reason = sanitizeInline(run2.summaryReason || run2.outcome.reason || "Run completed.");
   sections.push(reason);
   const safeWebUrl = sanitizeUrl(run2.outcome.webUrl);
@@ -20495,7 +20553,7 @@ function githubHeaders(token, withJsonBody) {
   return headers;
 }
 async function upsertPullRequestComment(params) {
-  const { apiUrl, owner, repo, pullRequestNumber, githubToken, body, fetchFn, warn } = params;
+  const { apiUrl, owner, repo, pullRequestNumber, githubToken, marker, body, fetchFn, warn } = params;
   const repoBase = `${apiUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`;
   let existing = null;
   try {
@@ -20517,7 +20575,7 @@ async function upsertPullRequestComment(params) {
       }
       const comments = parsed;
       for (const item of comments) {
-        if (typeof item.id === "number" && typeof item.body === "string" && item.body.includes(COMMENT_MARKER) && isTrustedBotAuthor(item)) {
+        if (typeof item.id === "number" && typeof item.body === "string" && item.body.includes(marker) && isTrustedBotAuthor(item)) {
           existing = item;
           break;
         }
@@ -20690,6 +20748,7 @@ async function resolveGitHubContext(env, githubToken, fetchFn, warn) {
   const [owner = "", repo = ""] = repository ? repository.split("/") : ["", ""];
   const apiUrl = normalizeGitHubApiUrl(env.GITHUB_API_URL);
   const jobName = (env.GITHUB_JOB ?? "").trim();
+  const actionId = (env.GITHUB_ACTION ?? "").trim();
   const isForkPr = detectForkPr(event, repository);
   const sha = event.deployment?.sha || event.deployment_status?.sha || event.pull_request?.head?.sha || (env.GITHUB_SHA ?? "").trim();
   let pullRequestNumber = null;
@@ -20715,6 +20774,7 @@ async function resolveGitHubContext(env, githubToken, fetchFn, warn) {
     repo,
     apiUrl,
     jobName,
+    actionId,
     isForkPr,
     pullRequestNumber,
     sha
@@ -21001,6 +21061,10 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
   }
   const timeout = parsePositiveDuration(core.getInput("timeout").trim());
   const comment = parseBooleanInput(core.getInput("comment").trim(), true, "comment");
+  const commentKey = core.getInput("comment-key").trim();
+  if (commentKey && CONTROL_CHAR_RE.test(commentKey)) {
+    throw new InputValidationError("Invalid comment-key: contains control characters.");
+  }
   const junitPath = core.getInput("junit").trim() || DEFAULT_JUNIT_PATH;
   if (CONTROL_CHAR_RE.test(junitPath)) {
     throw new InputValidationError("Invalid junit path: contains control characters.");
@@ -21035,6 +21099,7 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
     failOn,
     timeout,
     comment,
+    commentKey,
     junitPath,
     channel: channelRaw,
     cliVersion,
@@ -21045,6 +21110,17 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
 }
 
 // src/main.ts
+function resolveCommentKey(inputKey, ghContext) {
+  const explicit = inputKey.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const base = ghContext.jobName || "default";
+  if (ghContext.actionId && ghContext.actionId !== "__talotrace_action") {
+    return `${base}/${ghContext.actionId}`;
+  }
+  return base;
+}
 function setAllOutputs(core, fields) {
   core.setOutput("session-id", fields.sessionId);
   core.setOutput("web-url", fields.webUrl);
@@ -21130,9 +21206,11 @@ ${sanitizeLogLine(message, secretsList())}`,
     core.setFailed(sanitizeLogLine(message, secretsList()));
     return exitCode;
   }
+  const resolvedCommentKey = resolveCommentKey(inputs.commentKey, ghContext);
+  const effectiveInputs = { ...inputs, commentKey: resolvedCommentKey };
   let evaluated;
   try {
-    evaluated = await executeCli(inputs, core, env, secretsList(), cwd);
+    evaluated = await executeCli(effectiveInputs, core, env, secretsList(), cwd);
   } catch (err) {
     const message = redactSecrets(
       err instanceof Error ? err.message : String(err),
@@ -21159,26 +21237,30 @@ ${sanitizeLogLine(message, secretsList())}`,
   const secretValues = secretsList();
   const summaryMarkdown = renderReportMarkdown(
     evaluated,
-    inputs.targetUrl,
+    effectiveInputs.targetUrl,
     secretValues,
     false,
-    inputs.channel
+    effectiveInputs.channel,
+    resolvedCommentKey
   );
   writeStepSummary(env.GITHUB_STEP_SUMMARY, summaryMarkdown, warn);
-  if (inputs.comment && ghContext.pullRequestNumber !== null && ghContext.owner && ghContext.repo && inputs.githubToken) {
+  if (effectiveInputs.comment && ghContext.pullRequestNumber !== null && ghContext.owner && ghContext.repo && effectiveInputs.githubToken) {
+    const commentMarker = buildCommentMarker(resolvedCommentKey);
     const commentMarkdown = renderReportMarkdown(
       evaluated,
-      inputs.targetUrl,
+      effectiveInputs.targetUrl,
       secretValues,
       true,
-      inputs.channel
+      effectiveInputs.channel,
+      resolvedCommentKey
     );
     const commentResult = await upsertPullRequestComment({
       apiUrl: ghContext.apiUrl,
       owner: ghContext.owner,
       repo: ghContext.repo,
       pullRequestNumber: ghContext.pullRequestNumber,
-      githubToken: inputs.githubToken,
+      githubToken: effectiveInputs.githubToken,
+      marker: commentMarker,
       body: commentMarkdown,
       fetchFn,
       warn
@@ -21217,5 +21299,6 @@ if (isMainModule(import.meta.url)) {
   });
 }
 export {
+  resolveCommentKey,
   run
 };

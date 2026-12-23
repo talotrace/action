@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,33 @@ export interface SpawnSpec {
   readonly junitPath: string;
 }
 
+export function deriveCiIdempotencyKey(
+  inputs: ActionInputs,
+  parentEnv: NodeJS.ProcessEnv,
+): string {
+  const runId = (parentEnv.GITHUB_RUN_ID ?? '').trim();
+  if (!runId) {
+    return '';
+  }
+  const payload = JSON.stringify({
+    run_id: runId,
+    run_attempt: (parentEnv.GITHUB_RUN_ATTEMPT ?? '').trim(),
+    job: (parentEnv.GITHUB_JOB ?? '').trim(),
+    action: (parentEnv.GITHUB_ACTION ?? '').trim(),
+    comment_key: inputs.commentKey.trim(),
+    target_url: inputs.targetUrl,
+    ports: [...inputs.ports],
+    brief: inputs.brief,
+    brief_file: inputs.briefFile,
+    effort: inputs.effort,
+    fail_on: inputs.failOn,
+    headers: inputs.headerEnvs.map((entry) => entry.headerName.toLowerCase()).sort(),
+    env_file: inputs.envFile,
+  });
+  const digest = crypto.createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, 32);
+  return `ci-gh-${digest}`;
+}
+
 export function buildCliSpec(
   inputs: ActionInputs,
   parentEnv: NodeJS.ProcessEnv,
@@ -51,6 +79,11 @@ export function buildCliSpec(
     '--junit',
     inputs.junitPath,
   ];
+
+  const idempotencyKey = deriveCiIdempotencyKey(inputs, parentEnv);
+  if (idempotencyKey) {
+    args.push('--key', idempotencyKey);
+  }
 
   if (inputs.brief) {
     args.push('--brief', inputs.brief);

@@ -104,3 +104,88 @@ jobs:
           [ "${{ steps.smoke.outputs.bug-count }}" = "0" ]
           [ "${{ steps.smoke.outputs.exit-code }}" = "0" ]
           test -s smoke-junit.xml
+
+  smoke-matrix:
+    name: Smoke matrix and multi-step keys (${{ matrix.fail-on }})
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fail-on: P0
+          - fail-on: P4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create stub connect CLI recording --key
+        run: |
+          cat <<'EOF' > "$RUNNER_TEMP/stub-talotrace"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          key=""
+          junit_path=""
+          args=("$@")
+          for ((i=0; i<${#args[@]}; i++)); do
+            if [ "${args[$i]}" = "--key" ]; then
+              key="${args[$((i+1))]}"
+            elif [ "${args[$i]}" = "--junit" ]; then
+              junit_path="${args[$((i+1))]}"
+            fi
+          done
+          if [ -z "$key" ]; then
+            echo "missing --key" >&2
+            exit 2
+          fi
+          printf '%s\n' "$key" >> "$RUNNER_TEMP/captured-keys.txt"
+          if [ -n "$junit_path" ]; then
+            mkdir -p "$(dirname "$junit_path")"
+            printf '<testsuites><testsuite name="talotrace" tests="1" failures="0"/></testsuites>\n' > "$junit_path"
+          fi
+          echo "started ses_01MATRIX000000000000000000" >&2
+          printf '{"schema_version":2,"ok":true,"data":{"session_id":"ses_01MATRIX000000000000000000","status":"ready","passed":true,"exit_code":0,"reason":"Matrix smoke passed","nothing_to_test":false,"bugs":[],"flags":[],"earlier_bugs":[],"not_covered":[],"web_url":"https://dev.app.talotrace.ai/s/ses_01MATRIX000000000000000000","junit_path":"%s"}}\n' "$junit_path"
+          EOF
+          chmod +x "$RUNNER_TEMP/stub-talotrace"
+
+      - name: First step in matrix leg
+        id: first
+        uses: ./
+        with:
+          api-key: ttk_smoke_test_key_0123456789
+          target-url: https://preview.example.com
+          fail-on: ${{ matrix.fail-on }}
+          channel: dev
+          effort: low
+          comment: 'false'
+          junit: smoke-matrix-1.xml
+          cli-bin: ${{ runner.temp }}/stub-talotrace
+
+      - name: Second step in same matrix leg
+        id: second
+        uses: ./
+        with:
+          api-key: ttk_smoke_test_key_0123456789
+          target-url: https://preview.example.com
+          fail-on: ${{ matrix.fail-on }}
+          channel: dev
+          effort: low
+          comment: 'false'
+          junit: smoke-matrix-2.xml
+          cli-bin: ${{ runner.temp }}/stub-talotrace
+
+      - name: Assert distinct deterministic keys across steps and valid matrix evaluation
+        run: |
+          [ "${{ steps.first.outputs.verdict }}" = "passed" ]
+          [ "${{ steps.second.outputs.verdict }}" = "passed" ]
+          k1="$(sed -n '1p' "$RUNNER_TEMP/captured-keys.txt")"
+          k2="$(sed -n '2p' "$RUNNER_TEMP/captured-keys.txt")"
+          echo "leg=${{ strategy.job-index }} fail-on=${{ matrix.fail-on }} k1=$k1 k2=$k2"
+          [[ "$k1" =~ ^ci-gh-[0-9a-f]{32}$ ]]
+          [[ "$k2" =~ ^ci-gh-[0-9a-f]{32}$ ]]
+          [ "$k1" != "$k2" ]
