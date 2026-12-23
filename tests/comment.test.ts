@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COMMENT_MARKER,
+  buildCommentMarker,
   renderReportMarkdown,
   upsertPullRequestComment,
 } from '../src/comment.js';
@@ -43,9 +43,10 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     const run = makeRun([poisonedBug]);
     const body = renderReportMarkdown(run, 'https://preview.example.com', ['runtime-bypass-val-77'], true);
 
-    expect(body.startsWith(COMMENT_MARKER)).toBe(true);
+    const marker = buildCommentMarker('default');
+    expect(body.startsWith(marker)).toBe(true);
     // Strip our own leading marker to verify zero injected HTML comments remain.
-    const withoutOwnMarker = body.slice(COMMENT_MARKER.length);
+    const withoutOwnMarker = body.slice(marker.length);
     expect(withoutOwnMarker).not.toContain('<!--');
     expect(body).not.toContain('\u202E');
     expect(body).not.toContain('</td>');
@@ -95,7 +96,40 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     expect(body).toContain('</details>');
   });
 
+  it('builds safe injective comment markers and labels headings for non-default keys', () => {
+    expect(buildCommentMarker('qa-p4')).toBe('<!-- talotrace:pr-report:v1:qa-p4 -->');
+    expect(buildCommentMarker('qa-0')).toBe('<!-- talotrace:pr-report:v1:qa-0 -->');
+    expect(buildCommentMarker('qa/checkout')).toBe('<!-- talotrace:pr-report:v1:qa/checkout -->');
+
+    // Distinct keys differing only in punctuation or "--" never collide or break out of the HTML comment.
+    expect(buildCommentMarker('a b')).not.toBe(buildCommentMarker('a-b'));
+    for (const raw of ['qa --> <script>', 'qa--p0']) {
+      const m = buildCommentMarker(raw);
+      const inner = m.slice(4, -4);
+      expect(inner).not.toContain('--');
+      expect(m).not.toContain('<script>');
+    }
+
+    // Heading includes sanitized key for non-default keys, stays bare for default.
+    const labeled = renderReportMarkdown(makeRun([]), 'https://preview.example.com', [], true, 'prod', 'qa-p4');
+    expect(labeled).toContain('### TaloTrace: Passed (qa-p4)');
+
+    const unlabeled = renderReportMarkdown(makeRun([]), 'https://preview.example.com', [], true, 'prod', 'default');
+    expect(unlabeled).toContain('### TaloTrace: Passed\n');
+    expect(unlabeled).not.toContain('(default)');
+
+    const poisonedKey = 'qa --> @all <img src=x>';
+    const poisoned = renderReportMarkdown(makeRun([]), 'https://preview.example.com', [], true, 'prod', poisonedKey);
+    const poisonedMarker = buildCommentMarker(poisonedKey);
+    const rest = poisoned.slice(poisonedMarker.length);
+    expect(rest).not.toContain('<!--');
+    expect(rest).not.toContain('-->');
+    expect(rest).not.toContain('<img');
+    expect(rest).toContain('@\u2060all');
+  });
+
   it('upserts a single comment across 2 reruns and skips redundant PATCH when unchanged', async () => {
+    const marker = buildCommentMarker('qa');
     const comments: Array<{
       id: number;
       body: string;
@@ -105,9 +139,16 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
       // Untrusted human commenter trying to spoof our marker MUST be ignored.
       {
         id: 1,
-        body: `${COMMENT_MARKER}\nspoofed by attacker`,
+        body: `${marker}\nspoofed by attacker`,
         html_url: 'https://github.com/acme/web/pull/7#issuecomment-1',
         user: { login: 'evil-contributor', type: 'User' },
+      },
+      // Another job's comment with a prefix-overlapping key ("qa-p0") MUST NOT be matched by "qa".
+      {
+        id: 2,
+        body: `${buildCommentMarker('qa-p0')}\n### TaloTrace: Passed (qa-p0)`,
+        html_url: 'https://github.com/acme/web/pull/7#issuecomment-2',
+        user: { login: 'github-actions[bot]', type: 'Bot' },
       },
     ];
     const methods: string[] = [];
@@ -145,16 +186,17 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     };
 
     const warnings: string[] = [];
-    const bodyV1 = `${COMMENT_MARKER}\n### TaloTrace: Failed\n\n1 bug`;
-    const bodyV2 = `${COMMENT_MARKER}\n### TaloTrace: Passed\n\n0 bugs`;
+    const bodyV1 = `${marker}\n### TaloTrace: Failed (qa)\n\n1 bug`;
+    const bodyV2 = `${marker}\n### TaloTrace: Passed (qa)\n\n0 bugs`;
 
-    // First run -> POST (ignores attacker's spoofed comment)
+    // First run -> POST (ignores attacker's spoofed comment and qa-p0's comment)
     const r1 = await upsertPullRequestComment({
       apiUrl: 'https://api.github.com',
       owner: 'acme',
       repo: 'web',
       pullRequestNumber: 7,
       githubToken: 'ghs_tok',
+      marker,
       body: bodyV1,
       fetchFn,
       warn: (m) => warnings.push(m),
@@ -168,6 +210,7 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
       repo: 'web',
       pullRequestNumber: 7,
       githubToken: 'ghs_tok',
+      marker,
       body: bodyV1,
       fetchFn,
       warn: (m) => warnings.push(m),
@@ -175,13 +218,14 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     expect(r2.action).toBe('unchanged');
     expect(methods.filter((m) => m === 'PATCH')).toHaveLength(0);
 
-    // Third run (changed body) -> PATCH existing bot comment (still exactly 1 bot comment)
+    // Third run (changed body) -> PATCH existing qa bot comment (qa-p0 stays untouched)
     const r3 = await upsertPullRequestComment({
       apiUrl: 'https://api.github.com',
       owner: 'acme',
       repo: 'web',
       pullRequestNumber: 7,
       githubToken: 'ghs_tok',
+      marker,
       body: bodyV2,
       fetchFn,
       warn: (m) => warnings.push(m),
@@ -189,7 +233,8 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     expect(r3.action).toBe('updated');
     expect(methods.filter((m) => m === 'POST')).toHaveLength(1);
     expect(methods.filter((m) => m === 'PATCH')).toHaveLength(1);
-    expect(comments.filter((c) => c.user.login === 'github-actions[bot]')).toHaveLength(1);
+    expect(comments.filter((c) => c.user.login === 'github-actions[bot]')).toHaveLength(2);
+    expect(comments.find((c) => c.id === 2)?.body).toContain('qa-p0');
     expect(warnings).toEqual([]);
   });
 
@@ -204,13 +249,15 @@ describe('PR comment rendering, sanitization, size clamping, and upsert (AC-12 &
     };
 
     const warnings: string[] = [];
+    const marker = buildCommentMarker('default');
     const result = await upsertPullRequestComment({
       apiUrl: 'https://api.github.com',
       owner: 'acme',
       repo: 'web',
       pullRequestNumber: 9,
       githubToken: 'ghs_super_secret_token_999',
-      body: `${COMMENT_MARKER}\n### TaloTrace: Passed`,
+      marker,
+      body: `${marker}\n### TaloTrace: Passed`,
       fetchFn,
       warn: (m) => warnings.push(m),
     });

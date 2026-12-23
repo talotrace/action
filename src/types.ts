@@ -34,6 +34,7 @@ export interface ActionInputs {
   readonly failOn: FailOnLevel;
   readonly timeout: string;
   readonly comment: boolean;
+  readonly commentKey: string;
   readonly junitPath: string;
   readonly channel: ChannelName;
   readonly cliVersion: string;
@@ -49,6 +50,7 @@ export interface ResolvedGitHubContext {
   readonly repo: string;
   readonly apiUrl: string;
   readonly jobName: string;
+  readonly actionId: string;
   readonly isForkPr: boolean;
   readonly pullRequestNumber: number | null;
   readonly sha: string;
@@ -125,7 +127,7 @@ export const STATE_TEMP_DIR = 'talotrace_temp_dir';
 export const STATE_SESSION_ID = 'talotrace_session_id';
 
 export const DEFAULT_CHANNEL: ChannelName = 'prod';
-export const DEFAULT_CLI_VERSION = '1.1.40';
+export const DEFAULT_CLI_VERSION = '1.1.41';
 export const DEFAULT_EFFORT: EffortLevel = 'medium';
 export const DEFAULT_FAIL_ON: FailOnLevel = 'P1';
 export const DEFAULT_JUNIT_PATH = 'talotrace-junit.xml';

@@ -2,7 +2,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as actionsCore from '@actions/core';
 import { runCli } from './cli-runner.js';
-import { renderReportMarkdown, upsertPullRequestComment, writeStepSummary } from './comment.js';
+import {
+  buildCommentMarker,
+  renderReportMarkdown,
+  upsertPullRequestComment,
+  writeStepSummary,
+} from './comment.js';
 import { createDefaultCoreAdapter } from './core-adapter.js';
 import { resolveGitHubContext } from './github-context.js';
 import { InputValidationError, maskEarlySecrets, parseInputs } from './inputs.js';
@@ -13,8 +18,21 @@ import {
   EXIT_PASS,
   type EvaluatedRun,
   type FetchLike,
+  type ResolvedGitHubContext,
   type VerdictStatus,
 } from './types.js';
+
+export function resolveCommentKey(inputKey: string, ghContext: ResolvedGitHubContext): string {
+  const explicit = inputKey.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const base = ghContext.jobName || 'default';
+  if (ghContext.actionId && ghContext.actionId !== '__talotrace_action') {
+    return `${base}/${ghContext.actionId}`;
+  }
+  return base;
+}
 
 export interface MainDependencies {
   readonly core?: CoreAdapter;
@@ -123,9 +141,12 @@ export async function run(deps: MainDependencies = {}): Promise<number> {
     return exitCode;
   }
 
+  const resolvedCommentKey = resolveCommentKey(inputs.commentKey, ghContext);
+  const effectiveInputs = { ...inputs, commentKey: resolvedCommentKey };
+
   let evaluated: EvaluatedRun;
   try {
-    evaluated = await executeCli(inputs, core, env, secretsList(), cwd);
+    evaluated = await executeCli(effectiveInputs, core, env, secretsList(), cwd);
   } catch (err) {
     const message = redactSecrets(
       err instanceof Error ? err.message : String(err),
@@ -151,33 +172,37 @@ export async function run(deps: MainDependencies = {}): Promise<number> {
   const secretValues = secretsList();
   const summaryMarkdown = renderReportMarkdown(
     evaluated,
-    inputs.targetUrl,
+    effectiveInputs.targetUrl,
     secretValues,
     false,
-    inputs.channel,
+    effectiveInputs.channel,
+    resolvedCommentKey,
   );
   writeStepSummary(env.GITHUB_STEP_SUMMARY, summaryMarkdown, warn);
 
   if (
-    inputs.comment &&
+    effectiveInputs.comment &&
     ghContext.pullRequestNumber !== null &&
     ghContext.owner &&
     ghContext.repo &&
-    inputs.githubToken
+    effectiveInputs.githubToken
   ) {
+    const commentMarker = buildCommentMarker(resolvedCommentKey);
     const commentMarkdown = renderReportMarkdown(
       evaluated,
-      inputs.targetUrl,
+      effectiveInputs.targetUrl,
       secretValues,
       true,
-      inputs.channel,
+      effectiveInputs.channel,
+      resolvedCommentKey,
     );
     const commentResult = await upsertPullRequestComment({
       apiUrl: ghContext.apiUrl,
       owner: ghContext.owner,
       repo: ghContext.repo,
       pullRequestNumber: ghContext.pullRequestNumber,
-      githubToken: inputs.githubToken,
+      githubToken: effectiveInputs.githubToken,
+      marker: commentMarker,
       body: commentMarkdown,
       fetchFn,
       warn,

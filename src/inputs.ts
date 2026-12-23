@@ -340,6 +340,10 @@ export function parseInputs(
 
   const timeout = parsePositiveDuration(core.getInput('timeout').trim());
   const comment = parseBooleanInput(core.getInput('comment').trim(), true, 'comment');
+  const commentKey = core.getInput('comment-key').trim();
+  if (commentKey && CONTROL_CHAR_RE.test(commentKey)) {
+    throw new InputValidationError('Invalid comment-key: contains control characters.');
+  }
 
   const junitPath = core.getInput('junit').trim() || DEFAULT_JUNIT_PATH;
   if (CONTROL_CHAR_RE.test(junitPath)) {
@@ -380,6 +384,7 @@ export function parseInputs(
     failOn,
     timeout,
     comment,
+    commentKey,
     junitPath,
     channel: channelRaw as ChannelName,
     cliVersion,

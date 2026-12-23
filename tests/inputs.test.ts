@@ -178,5 +178,26 @@ describe('inputs parsing and masking', () => {
     expect(() =>
       parseInputs(badTimeout.core, {}, timeoutEarly.apiKey, timeoutEarly.githubToken, timeoutEarly.runtimeSecrets),
     ).toThrowError(InputValidationError);
+
+    const goodKeyRec = createFakeCore({
+      'api-key': 'ttk_key_123456',
+      'target-url': 'https://staging.example.com',
+      'comment-key': 'qa-p4',
+    });
+    const goodKeyEarly = maskEarlySecrets(goodKeyRec.core, {});
+    expect(
+      parseInputs(goodKeyRec.core, {}, goodKeyEarly.apiKey, goodKeyEarly.githubToken, goodKeyEarly.runtimeSecrets)
+        .commentKey,
+    ).toBe('qa-p4');
+
+    const badKeyRec = createFakeCore({
+      'api-key': 'ttk_key_123456',
+      'target-url': 'https://staging.example.com',
+      'comment-key': 'qa\nbad',
+    });
+    const badKeyEarly = maskEarlySecrets(badKeyRec.core, {});
+    expect(() =>
+      parseInputs(badKeyRec.core, {}, badKeyEarly.apiKey, badKeyEarly.githubToken, badKeyEarly.runtimeSecrets),
+    ).toThrowError(InputValidationError);
   });
 });

@@ -45,6 +45,7 @@ const baseInputs: ActionInputs = {
   failOn: 'P1',
   timeout: '15m',
   comment: true,
+  commentKey: '',
   junitPath: 'reports/junit.xml',
   channel: 'prod',
   cliVersion: '1.1.37',
@@ -116,6 +117,58 @@ describe('cli-runner spec, JSON parsing, exit-code evaluation, and subprocess ex
     const stgSpec = buildCliSpec({ ...baseInputs, channel: 'stg', apiUrl: '' }, {}, '/tmp/tt-stg');
     expect(stgSpec.args.slice(0, 2)).toEqual(['-y', '@talotrace/connect-stg@1.1.37']);
     expect(stgSpec.env.TALOTRACE_API_URL).toBeUndefined();
+  });
+
+  it('passes distinct deterministic --key values across matrix legs, steps, attempts, and args in GitHub Actions', () => {
+    const ghEnv: NodeJS.ProcessEnv = {
+      GITHUB_RUN_ID: '12345678',
+      GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_JOB: 'qa',
+      GITHUB_ACTION: '__talotrace_action',
+    };
+    const keyOf = (inputs: ActionInputs, env: NodeJS.ProcessEnv): string => {
+      const spec = buildCliSpec(inputs, env, '/tmp/tt-out');
+      const idx = spec.args.indexOf('--key');
+      expect(idx).toBeGreaterThan(-1);
+      return spec.args[idx + 1] ?? '';
+    };
+
+    const leg0 = keyOf({ ...baseInputs, commentKey: 'qa-0' }, ghEnv);
+    const leg0Retry = keyOf({ ...baseInputs, commentKey: 'qa-0', apiKey: 'ttk_different_secret' }, ghEnv);
+    expect(leg0).toMatch(/^ci-gh-[0-9a-f]{32}$/);
+    expect(leg0Retry).toBe(leg0);
+
+    // Identical CLI args on a second matrix leg (commentKey differs) -> distinct --key.
+    const leg1 = keyOf({ ...baseInputs, commentKey: 'qa-1' }, ghEnv);
+    expect(leg1).not.toBe(leg0);
+
+    // Different ports (Run A) -> distinct --key even if commentKey were the same.
+    const noPorts = keyOf({ ...baseInputs, commentKey: 'qa-0', ports: [] }, ghEnv);
+    expect(noPorts).not.toBe(leg0);
+
+    // Second step in same job -> distinct --key.
+    const step2 = keyOf({ ...baseInputs, commentKey: 'qa-0' }, { ...ghEnv, GITHUB_ACTION: '__talotrace_action_2' });
+    expect(step2).not.toBe(leg0);
+
+    // Re-run attempt -> distinct --key.
+    const attempt2 = keyOf({ ...baseInputs, commentKey: 'qa-0' }, { ...ghEnv, GITHUB_RUN_ATTEMPT: '2' });
+    expect(attempt2).not.toBe(leg0);
+  });
+
+  it('classifies pre-session REQUEST_REFUSED problem JSON (exit 1, no session) as verdict=error', () => {
+    const refusalJson = JSON.stringify({
+      schema_version: 2,
+      ok: false,
+      problem: {
+        code: 'REQUEST_REFUSED',
+        detail: 'TT_IDEMPOTENCY_CONFLICT: That idempotency key was already used with different arguments.',
+      },
+    });
+    const parsed = parseCliStdout(refusalJson, 1);
+    const evaluated = evaluateOutcome(parsed, 1, 'P4');
+    expect(evaluated.verdict).toBe('error');
+    expect(evaluated.exitCode).toBe(EXIT_BUG);
+    expect(evaluated.summaryReason).toContain('TT_IDEMPOTENCY_CONFLICT');
   });
 
   it('parses @talotrace/connect NDJSON output cleanly on exit 0 and exit 1', () => {

@@ -172,6 +172,7 @@ export async function resolveGitHubContext(
   const [owner = '', repo = ''] = repository ? repository.split('/') : ['', ''];
   const apiUrl = normalizeGitHubApiUrl(env.GITHUB_API_URL);
   const jobName = (env.GITHUB_JOB ?? '').trim();
+  const actionId = (env.GITHUB_ACTION ?? '').trim();
   const isForkPr = detectForkPr(event, repository);
 
   const sha =
@@ -210,6 +211,7 @@ export async function resolveGitHubContext(
     repo,
     apiUrl,
     jobName,
+    actionId,
     isForkPr,
     pullRequestNumber,
     sha,

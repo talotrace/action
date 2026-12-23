@@ -19,14 +19,40 @@ import {
   type FindingItem,
 } from './types.js';
 
-export const COMMENT_MARKER = '<!-- talotrace:pr-report:v1 -->';
+export const COMMENT_MARKER_PREFIX = '<!-- talotrace:pr-report:v1';
 
 const MAX_TABLE_ROWS = 50;
 const MAX_AGENT_BUGS = 25;
 const MAX_SECONDARY_ITEMS = 20;
 const MAX_COMMENT_PAGES = 10;
+const MAX_HEADING_LABEL_CHARS = 80;
 
 const TRUSTED_BOT_LOGINS = new Set(['github-actions[bot]', 'talotrace[bot]']);
+
+export function buildCommentMarker(commentKey = 'default'): string {
+  const raw = commentKey.trim() || 'default';
+  let slug = raw.replace(/[^A-Za-z0-9._/-]+/g, '-');
+  while (slug.includes('--')) {
+    slug = slug.replace(/--+/g, '-');
+  }
+  slug = slug.replace(/^-+|-+$/g, '') || 'key';
+  if (slug === raw) {
+    return `${COMMENT_MARKER_PREFIX}:${slug} -->`;
+  }
+  return `${COMMENT_MARKER_PREFIX}:${slug}-${sha256(raw).slice(0, 8)} -->`;
+}
+
+function formatHeadingLabel(commentKey: string): string {
+  const trimmed = commentKey.trim();
+  if (!trimmed || trimmed === 'default') {
+    return '';
+  }
+  const clamped =
+    trimmed.length > MAX_HEADING_LABEL_CHARS
+      ? `${trimmed.slice(0, MAX_HEADING_LABEL_CHARS)}…`
+      : trimmed;
+  return sanitizeInline(clamped);
+}
 
 interface GitHubIssueComment {
   readonly id?: number;
@@ -44,6 +70,7 @@ export interface UpsertCommentParams {
   readonly repo: string;
   readonly pullRequestNumber: number;
   readonly githubToken: string;
+  readonly marker: string;
   readonly body: string;
   readonly fetchFn: FetchLike;
   readonly warn: (message: string) => void;
@@ -129,10 +156,11 @@ export function renderReportMarkdown(
   runtimeSecrets: readonly string[] = [],
   includeMarker = true,
   channel: ChannelName = DEFAULT_CHANNEL,
+  commentKey = 'default',
 ): string {
   const sections: string[] = [];
   if (includeMarker) {
-    sections.push(COMMENT_MARKER);
+    sections.push(buildCommentMarker(commentKey));
   }
 
   const headingByVerdict: Readonly<Record<EvaluatedRun['verdict'], string>> = {
@@ -141,7 +169,8 @@ export function renderReportMarkdown(
     skipped: '### TaloTrace: Skipped',
     error: '### TaloTrace: Error',
   };
-  sections.push(headingByVerdict[run.verdict]);
+  const label = formatHeadingLabel(commentKey);
+  sections.push(label ? `${headingByVerdict[run.verdict]} (${label})` : headingByVerdict[run.verdict]);
 
   const reason = sanitizeInline(run.summaryReason || run.outcome.reason || 'Run completed.');
   sections.push(reason);
@@ -254,7 +283,7 @@ function githubHeaders(token: string, withJsonBody: boolean): Record<string, str
 export async function upsertPullRequestComment(
   params: UpsertCommentParams,
 ): Promise<UpsertCommentResult> {
-  const { apiUrl, owner, repo, pullRequestNumber, githubToken, body, fetchFn, warn } = params;
+  const { apiUrl, owner, repo, pullRequestNumber, githubToken, marker, body, fetchFn, warn } = params;
   const repoBase = `${apiUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`;
 
   let existing: GitHubIssueComment | null = null;
@@ -282,7 +311,7 @@ export async function upsertPullRequestComment(
         if (
           typeof item.id === 'number' &&
           typeof item.body === 'string' &&
-          item.body.includes(COMMENT_MARKER) &&
+          item.body.includes(marker) &&
           isTrustedBotAuthor(item)
         ) {
           existing = item;
