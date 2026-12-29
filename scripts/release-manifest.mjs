@@ -29,15 +29,12 @@ if (mode === 'write') {
     process.exit(2);
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const actionYml = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
-  const cliVersion = /cli-version:[\s\S]*?default:\s*'([^']+)'/.exec(actionYml)?.[1] ?? '';
   const files = Object.fromEntries(MANIFEST_FILES.map((rel) => [rel, sha256File(rel)]));
   const manifest = {
     schema_version: 1,
     tag,
     version: pkg.version,
     source_commit: commit,
-    default_cli_version: cliVersion,
     files,
   };
   fs.writeFileSync(out, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');

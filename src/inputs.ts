@@ -356,9 +356,9 @@ export function parseInputs(
   }
 
   const cliVersion = core.getInput('cli-version').trim() || DEFAULT_CLI_VERSION;
-  if (!SEMVER_EXACT_RE.test(cliVersion)) {
+  if (cliVersion !== DEFAULT_CLI_VERSION && !SEMVER_EXACT_RE.test(cliVersion)) {
     throw new InputValidationError(
-      `Invalid cli-version "${cliVersion}": must be an exact pinned semver version (e.g. "${DEFAULT_CLI_VERSION}"), never "latest" or a range.`,
+      `Invalid cli-version "${cliVersion}": must be "${DEFAULT_CLI_VERSION}" or one exact version such as "1.2.3", never a range.`,
     );
   }
 
