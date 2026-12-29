@@ -127,7 +127,8 @@ export const STATE_TEMP_DIR = 'talotrace_temp_dir';
 export const STATE_SESSION_ID = 'talotrace_session_id';
 
 export const DEFAULT_CHANNEL: ChannelName = 'prod';
-export const DEFAULT_CLI_VERSION = '1.1.41';
+/** The npm tag each channel's release moves, so the action always runs a version its API accepts. */
+export const DEFAULT_CLI_VERSION = 'latest';
 export const DEFAULT_EFFORT: EffortLevel = 'medium';
 export const DEFAULT_FAIL_ON: FailOnLevel = 'P1';
 export const DEFAULT_JUNIT_PATH = 'talotrace-junit.xml';

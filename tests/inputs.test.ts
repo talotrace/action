@@ -56,6 +56,7 @@ describe('inputs parsing and masking', () => {
     expect(parsed.failOn).toBe('P1');
     expect(parsed.comment).toBe(true);
     expect(parsed.channel).toBe('prod');
+    expect(parsed.cliVersion).toBe('latest');
     expect(parsed.junitPath).toBe('talotrace-junit.xml');
   });
 
@@ -144,7 +145,7 @@ describe('inputs parsing and masking', () => {
     expect(parsed.ports).toEqual([8080, 5432]);
   });
 
-  it('enforces brief vs brief-file exclusivity, pinned cli-version, and valid enum/duration fields', () => {
+  it('enforces brief vs brief-file exclusivity, cli-version, and valid enum/duration fields', () => {
     const briefFile = makeTempFile('brief.md', 'Test checkout flow');
     const bothRec = createFakeCore({
       'api-key': 'ttk_key_123456',
@@ -157,7 +158,7 @@ describe('inputs parsing and masking', () => {
       parseInputs(bothRec.core, {}, bothEarly.apiKey, bothEarly.githubToken, bothEarly.runtimeSecrets),
     ).toThrowError(/mutually exclusive/i);
 
-    for (const badVersion of ['latest', '^1.1.35', '1.1.35; rm -rf /']) {
+    for (const badVersion of ['stg', '^1.1.35', '1.1.35; rm -rf /']) {
       const verRec = createFakeCore({
         'api-key': 'ttk_key_123456',
         'target-url': 'https://staging.example.com',

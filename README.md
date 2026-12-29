@@ -145,7 +145,7 @@ jobs:
 | `comment-key` | No | *(job + matrix leg)* | Unique key separating sticky PR comments across multiple jobs, matrix legs, or steps on one PR. Pass a semantic label (e.g. `${{ matrix.name }}`) if your matrix legs can be reordered. |
 | `junit` | No | `talotrace-junit.xml` | Destination path for JUnit XML output. |
 | `channel` | No | `prod` | TaloTrace CLI channel: `prod` (`@talotrace/connect`), `stg` (`@talotrace/connect-stg`), or `dev` (`@talotrace/connect-dev`). |
-| `cli-version` | No | `1.1.41` | Pinned `@talotrace/connect` npm version (exact semver, never `latest`). |
+| `cli-version` | No | `latest` | TaloTrace CLI version. Leave it out: `latest` is the version that matches the TaloTrace API. An exact version (`1.2.3`) stops working when the API no longer accepts it. |
 | `cli-bin` | No | — | Optional local binary path override for testing. |
 | `api-url` | No | — | Optional TaloTrace API origin override (`TALOTRACE_API_URL` / `TALOTRACE_URL`). |
 | `github-token` | No | `${{ github.token }}` | GitHub token for `deployment_status` PR lookup and PR comments. |

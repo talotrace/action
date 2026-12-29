@@ -55,9 +55,9 @@ inputs:
     required: false
     default: 'prod'
   cli-version:
-    description: 'Pinned @talotrace/connect npm version to run (exact semver, never latest).'
+    description: 'TaloTrace CLI version to run. Leave it out: latest is the version that matches the TaloTrace API. An exact version stops working when the API no longer accepts it.'
     required: false
-    default: '1.1.41'
+    default: 'latest'
   cli-bin:
     description: 'Optional local binary override for @talotrace/connect (for local or CI testing).'
     required: false

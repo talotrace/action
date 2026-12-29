@@ -107,7 +107,7 @@ jobs:
 
       - name: Create GitHub Release (prerelease until promoted to prod)
         run: |
-          notes="Signed immutable release \`${ACTION_TAG}\` (\`${GITHUB_SHA}\`)."$'\n\n'"- Default \`@talotrace/connect\` version: \`$(jq -r .default_cli_version release-assets/release-manifest.json)\`"$'\n'"- Promoted to \`@dev\` tag automatically. Use **Promote Action** workflow to advance \`@stg\` and \`@v1\`."
+          notes="Signed immutable release \`${ACTION_TAG}\` (\`${GITHUB_SHA}\`)."$'\n\n'"- Promoted to \`@dev\` tag automatically. Use **Promote Action** workflow to advance \`@stg\` and \`@v1\`."
           gh release create "$ACTION_TAG" \
             --verify-tag \
             --prerelease \

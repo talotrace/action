@@ -19736,7 +19736,7 @@ var STATE_CHILD_PGID = "talotrace_child_pgid";
 var STATE_TEMP_DIR = "talotrace_temp_dir";
 var STATE_SESSION_ID = "talotrace_session_id";
 var DEFAULT_CHANNEL = "prod";
-var DEFAULT_CLI_VERSION = "1.1.41";
+var DEFAULT_CLI_VERSION = "latest";
 var DEFAULT_EFFORT = "medium";
 var DEFAULT_FAIL_ON = "P1";
 var DEFAULT_JUNIT_PATH = "talotrace-junit.xml";
@@ -21074,9 +21074,9 @@ function parseInputs(core, env, apiKey, githubToken, runtimeSecrets) {
     throw new InputValidationError(`Invalid channel "${channelRaw}": expected prod, stg, or dev.`);
   }
   const cliVersion = core.getInput("cli-version").trim() || DEFAULT_CLI_VERSION;
-  if (!SEMVER_EXACT_RE.test(cliVersion)) {
+  if (cliVersion !== DEFAULT_CLI_VERSION && !SEMVER_EXACT_RE.test(cliVersion)) {
     throw new InputValidationError(
-      `Invalid cli-version "${cliVersion}": must be an exact pinned semver version (e.g. "${DEFAULT_CLI_VERSION}"), never "latest" or a range.`
+      `Invalid cli-version "${cliVersion}": must be "${DEFAULT_CLI_VERSION}" or one exact version such as "1.2.3", never a range.`
     );
   }
   const cliBin = core.getInput("cli-bin").trim();
